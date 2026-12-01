@@ -1,0 +1,47 @@
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eq-bar-dance {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.vinyl-spinning {
+  animation: vinyl-spin 2.4s linear infinite;
+  animation-play-state: running;
+  will-change: transform;
+}
+
+.vinyl-paused {
+  animation: vinyl-spin 2.4s linear infinite;
+  animation-play-state: paused;
+}
+
+.eq-segment-active {
+  animation: eq-bar-dance 0.65s steps(2, end) infinite;
+}
+
+/* Respect user/OS or in-app reduced motion */
+.reduced-motion .vinyl-spinning,
+.reduced-motion .eq-segment-active {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vinyl-spinning,
+  .eq-segment-active {
+    animation: none !important;
+  }
+}
+

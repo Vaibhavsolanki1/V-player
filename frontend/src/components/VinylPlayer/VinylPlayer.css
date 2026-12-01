@@ -1,0 +1,249 @@
+.vinyl-bay {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: hidden;
+}
+
+.mario-backdrop-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  opacity: 0.85;
+}
+
+.mario-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(circle at 54% 50%, rgba(10, 9, 8, 0.28) 0%, rgba(10, 9, 8, 0.56) 100%);
+}
+
+.stereo-indicator {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  background: rgba(12, 10, 9, 0.72);
+  border: 1px solid #2b2520;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+  transition: color 0.2s ease;
+}
+
+.stereo-indicator.is-active {
+  color: var(--text-primary);
+}
+
+.stereo-triangle {
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 6px solid var(--text-dim);
+  transition: border-left-color 0.2s ease, filter 0.2s ease;
+}
+
+.stereo-indicator.is-active .stereo-triangle {
+  border-left-color: var(--accent-beige);
+  filter: drop-shadow(0 0 4px rgba(220, 208, 190, 0.45));
+}
+
+/* Pixelated 2-column vertical equalizer */
+.pixel-eq {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  z-index: 2;
+  transform: translateY(-54%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(10, 9, 8, 0.75);
+  border: 1px solid #26211c;
+}
+
+.pixel-eq-col {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 3px;
+}
+
+.pixel-eq-cell {
+  width: 7px;
+  height: 5px;
+  background: #2b2520;
+  transition: background-color 0.1s steps(2, end);
+}
+
+.pixel-eq-cell.is-lit {
+  background: var(--accent-beige);
+}
+
+.pixel-eq-cell.is-peak {
+  background: var(--accent-red-bright);
+}
+
+/* Bottom-left rotary speed knob */
+.rpm-knob-btn {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+
+.rpm-knob-dial {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    #4c433a 0deg,
+    #bfb19e 65deg,
+    #63574c 150deg,
+    #cfc1ae 240deg,
+    #3d352e 330deg,
+    #4c433a 360deg
+  );
+  border: 2px solid var(--border-dark);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.75),
+    inset 0 1px 1px rgba(255, 255, 255, 0.2);
+  position: relative;
+  transition: transform 0.25s ease;
+}
+
+.rpm-knob-dial::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 2px;
+  height: 9px;
+  background: var(--border-dark);
+  transform: translateX(-50%);
+}
+
+.rpm-knob-dial.is-45 {
+  transform: rotate(48deg);
+}
+
+.rpm-knob-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  padding: 1px 5px;
+  background: rgba(10, 9, 8, 0.76);
+  border-radius: 2px;
+  color: var(--text-primary);
+}
+
+/* Corner chassis screw */
+.bay-screw {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #665b50, #231e1a 75%);
+  border: 1px solid var(--border-dark);
+}
+
+.bay-screw::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 2px;
+  width: 6px;
+  height: 1px;
+  background: #14110f;
+  transform: rotate(-35deg);
+}
+
+/* Vinyl disc + tonearm stage */
+.turntable-platter {
+  position: relative;
+  z-index: 2;
+  width: min(100%, 290px);
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 10px;
+}
+
+.vinyl-disc-btn {
+  width: 92%;
+  height: 92%;
+  border-radius: 50%;
+  border: 3px solid #2b2520;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  position: relative;
+  box-shadow:
+    0 0 0 3px #090807,
+    0 12px 26px rgba(0, 0, 0, 0.8);
+}
+
+.vinyl-disc-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+/* Tonearm positioned top-right */
+.tonearm-pivot {
+  position: absolute;
+  top: 2px;
+  right: -2px;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+}
+
+.tonearm-arm-wrapper {
+  position: absolute;
+  top: 22px;
+  right: 19px;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  transform: rotate(-6deg);
+  transition: transform 0.55s cubic-bezier(0.32, 0.85, 0.38, 1);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.tonearm-arm-wrapper.is-playing {
+  transform: rotate(22deg);
+}
+
+.reduced-motion .tonearm-arm-wrapper {
+  transition: none;
+}
+

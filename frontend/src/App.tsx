@@ -1,0 +1,199 @@
+import React, { useRef, useState } from 'react';
+import { LibraryPanel } from './components/Library/LibraryPanel';
+import { ExternalNowPlaying } from './components/ExternalNowPlaying/ExternalNowPlaying';
+import { MusicControls } from './components/MusicControls/MusicControls';
+import { MusicInfo } from './components/MusicInfo/MusicInfo';
+import { QueuePanel } from './components/Queue/QueuePanel';
+import { SearchPanel } from './components/Search/SearchPanel';
+import { SettingsPanel } from './components/Settings/SettingsPanel';
+import { SourceSelector } from './components/SourceSelector/SourceSelector';
+import { VinylPlayer } from './components/VinylPlayer/VinylPlayer';
+import { LibraryProvider } from './contexts/LibraryContext';
+import { PlayerProvider } from './contexts/PlayerContext';
+import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { useMusicLibrary } from './hooks/useMusicLibrary';
+import { usePlayback } from './hooks/usePlayback';
+
+const PlayerDeck: React.FC = () => {
+  useKeyboardShortcuts();
+
+  const {
+    isPlaying,
+    activePanel,
+    setActivePanel,
+    statusMessage,
+    theme,
+    setTheme,
+    crtScanlines,
+    animationsEnabled,
+    nextTrack,
+    previousTrack,
+    togglePlayPause,
+    notify,
+  } = usePlayback();
+
+  const { importLocalFiles } = useMusicLibrary();
+  const [dimMode, setDimMode] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+      notify('FULLSCREEN VIEW');
+    } else {
+      void document.exitFullscreen?.().catch(() => {});
+      notify('WINDOWED VIEW');
+    }
+  };
+
+  const handleResetOrBack = () => {
+    if (activePanel !== 'player') {
+      setActivePanel('player');
+      return;
+    }
+    if (isPlaying) {
+      void togglePlayPause();
+    }
+    notify('DECK STANDBY');
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer.files?.length) {
+      const added = await importLocalFiles(e.dataTransfer.files);
+      if (added.length > 0) {
+        notify(`IMPORTED ${added.length} TRACK${added.length > 1 ? 'S' : ''}`);
+      }
+    }
+  };
+
+  return (
+    <div
+      className={`app-viewport ${animationsEnabled ? '' : 'reduced-motion'}`}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => void handleDrop(e)}
+    >
+      {crtScanlines && (
+        <div className={`crt-scanlines ${dimMode ? 'is-dim' : ''}`} aria-hidden="true" />
+      )}
+
+      <div className="portrait-guard" role="alert">
+        <div className="portrait-guard-badge">SIDE B · LANDSCAPE ONLY</div>
+        <p>Rotate your device horizontally to operate the vinyl deck.</p>
+      </div>
+
+      <main className="sideb-chassis" aria-label="SIDE B Music Player">
+        <div className="chassis-topbar">
+          <div className="chassis-brand">
+            <span className={`chassis-brand-dot ${isPlaying ? '' : 'is-standby'}`} />
+            <span>SIDE B</span>
+          </div>
+
+          <div className="chassis-status-pill" aria-live="polite">
+            {statusMessage}
+          </div>
+
+          <div className="theme-switcher-group" role="group" aria-label="Colour theme switcher">
+            {(['red', 'grey', 'white'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className={`theme-swatch-btn ${theme === t ? 'is-active' : ''}`}
+                onClick={() => setTheme(t)}
+                aria-pressed={theme === t}
+                title={`Switch to ${t} theme`}
+              >
+                <span className={`theme-dot is-${t}`} />
+                <span>{t}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="chassis-window-btns">
+            <button
+              type="button"
+              className="win-btn"
+              onClick={() => setDimMode((d) => !d)}
+              title="Toggle CRT Dimmer"
+              aria-label="Toggle CRT Dimmer"
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.6">
+                <line x1="2" y1="9" x2="10" y2="9" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-btn"
+              onClick={toggleFullscreen}
+              title="Toggle Fullscreen"
+              aria-label="Toggle Fullscreen"
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <rect x="2" y="2" width="8" height="8" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="win-btn"
+              onClick={handleResetOrBack}
+              title={activePanel !== 'player' ? 'Return to Player' : 'Standby / Pause'}
+              aria-label={activePanel !== 'player' ? 'Return to Player' : 'Standby'}
+            >
+              <svg width="11" height="11" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.6">
+                <line x1="2.5" y1="2.5" x2="9.5" y2="9.5" />
+                <line x1="9.5" y1="2.5" x2="2.5" y2="9.5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div className="chassis-deck">
+          {/* Left 45% — Vinyl Turntable */}
+          <VinylPlayer />
+
+          {/* Right 55% — Control Panel / Active Subpanel */}
+          <section className="deck-bay control-bay" aria-label="Music Control Panel">
+            <SourceSelector />
+
+            {activePanel === 'player' && (
+              <div
+                className="main-player-stage"
+                onTouchStart={(e) => {
+                  touchStartX.current = e.touches[0]?.clientX ?? null;
+                }}
+                onTouchEnd={(e) => {
+                  if (touchStartX.current === null) return;
+                  const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+                  const delta = endX - touchStartX.current;
+                  touchStartX.current = null;
+                  if (delta < -55) void nextTrack();
+                  else if (delta > 55) void previousTrack();
+                }}
+              >
+                <ExternalNowPlaying />
+                <MusicInfo />
+                <MusicControls />
+              </div>
+            )}
+
+            {activePanel === 'library' && <LibraryPanel />}
+            {activePanel === 'queue' && <QueuePanel />}
+            {activePanel === 'search' && <SearchPanel />}
+            {activePanel === 'settings' && <SettingsPanel />}
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+};
+
+export const App: React.FC = () => (
+  <LibraryProvider>
+    <PlayerProvider>
+      <PlayerDeck />
+    </PlayerProvider>
+  </LibraryProvider>
+);
+
+export default App;
+

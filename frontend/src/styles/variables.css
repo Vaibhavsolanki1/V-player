@@ -1,0 +1,115 @@
+:root,
+:root[data-theme='red'] {
+  /* Default Theme: Retro Charcoal × Warm Beige × Vintage Red */
+  --bg-void: #0a0908;
+  --chassis-top: #27221e;
+  --chassis-bg: #1e1b18;
+  --chassis-bottom: #181512;
+  --chassis-surface: #25201c;
+  --chassis-raised: #2d2722;
+  --chassis-ink: #9c8f7f;
+  --bay-bg: #13110f;
+  --bay-deep: #0e0c0b;
+
+  --border-dark: #090807;
+  --border-mid: #362f29;
+  --border-highlight: #4d433a;
+
+  --text-primary: #e0d3c0;
+  --text-secondary: #9c8f7f;
+  --text-dim: #665c52;
+  --text-inverse: #171412;
+
+  --accent-beige: #dcd0be;
+  --accent-beige-soft: #bfb19e;
+  --accent-red: #a8322b;
+  --accent-red-dark: #7d221c;
+  --accent-red-bright: #c54037;
+
+  --vinyl-label: #a8322b;
+  --vinyl-label-ring: #611b17;
+  --vinyl-label-trim: #bd453d;
+  --vinyl-label-mark: #dcd0be;
+
+  --track-empty: #37302a;
+  --track-fill: #dcd0be;
+  --screw-metal: #52483f;
+
+  --left-pane-width: 45%;
+  --right-pane-width: 55%;
+  --pixel-unit: 2px;
+
+  --font-display: 'Silkscreen', 'Courier New', monospace;
+  --font-ui: 'Silkscreen', 'Courier New', monospace;
+  --font-mono: 'Silkscreen', 'VT323', 'Courier New', monospace;
+}
+
+:root[data-theme='grey'] {
+  --bg-void: #0b0c0d;
+  --chassis-top: #2e3136;
+  --chassis-bg: #23262a;
+  --chassis-bottom: #1a1c1f;
+  --chassis-surface: #2a2d32;
+  --chassis-raised: #34383e;
+  --chassis-ink: #a2a8b0;
+  --bay-bg: #141618;
+  --bay-deep: #0f1012;
+
+  --border-dark: #090a0b;
+  --border-mid: #393d44;
+  --border-highlight: #555b65;
+
+  --text-primary: #d8dce2;
+  --text-secondary: #949aa3;
+  --text-dim: #616770;
+  --text-inverse: #141618;
+
+  --accent-beige: #cdd2d9;
+  --accent-beige-soft: #9fa5ae;
+  --accent-red: #6f7680;
+  --accent-red-dark: #4b5058;
+  --accent-red-bright: #aeb5bf;
+
+  --vinyl-label: #6d747e;
+  --vinyl-label-ring: #3d4249;
+  --vinyl-label-trim: #9299a4;
+  --vinyl-label-mark: #e4e7ec;
+
+  --track-empty: #34383e;
+  --track-fill: #cdd2d9;
+}
+
+:root[data-theme='white'] {
+  --bg-void: #121210;
+  --chassis-top: #f5f3ee;
+  --chassis-bg: #e7e4dc;
+  --chassis-bottom: #d3cfc4;
+  --chassis-surface: #dedad0;
+  --chassis-raised: #cfcbc0;
+  --chassis-ink: #2c2924;
+  --bay-bg: #151413;
+  --bay-deep: #0e0d0c;
+
+  --border-dark: #211f1c;
+  --border-mid: #403d37;
+  --border-highlight: #ffffff;
+
+  --text-primary: #f6f4ef;
+  --text-secondary: #b7b2a8;
+  --text-dim: #79746b;
+  --text-inverse: #141311;
+
+  --accent-beige: #f4f2ec;
+  --accent-beige-soft: #d5d1c8;
+  --accent-red: #d9d6ce;
+  --accent-red-dark: #9c988f;
+  --accent-red-bright: #ffffff;
+
+  --vinyl-label: #f0eee8;
+  --vinyl-label-ring: #8f8b82;
+  --vinyl-label-trim: #ffffff;
+  --vinyl-label-mark: #1f1d1a;
+
+  --track-empty: #393733;
+  --track-fill: #f4f2ec;
+}
