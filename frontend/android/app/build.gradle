@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+def releaseSigningValues = [
+    keystoreFile: System.getenv('VPLAYER_KEYSTORE_FILE'),
+    keystorePassword: System.getenv('VPLAYER_KEYSTORE_PASSWORD'),
+    keyAlias: System.getenv('VPLAYER_KEY_ALIAS'),
+    keyPassword: System.getenv('VPLAYER_KEY_PASSWORD')
+]
+def hasAnyReleaseSigningValue = releaseSigningValues.values().any { it }
+def hasCompleteReleaseSigning = releaseSigningValues.values().every { it }
+
+if (hasAnyReleaseSigningValue && !hasCompleteReleaseSigning) {
+    throw new GradleException('Set all VPLAYER release-signing environment variables or leave all unset.')
+}
+
 android {
     namespace "com.sideb.player"
     compileSdk rootProject.ext.compileSdkVersion
@@ -16,9 +29,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (hasCompleteReleaseSigning) {
+        signingConfigs {
+            release {
+               storeFile file(releaseSigningValues.keystoreFile)
+               storePassword releaseSigningValues.keystorePassword
+               keyAlias releaseSigningValues.keyAlias
+               keyPassword releaseSigningValues.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            debuggable false
             minifyEnabled false
+            if (hasCompleteReleaseSigning) {
+               signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
