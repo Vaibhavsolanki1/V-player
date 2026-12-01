@@ -5,7 +5,17 @@ import {
   getSavedAppleDeveloperToken,
   setSavedAppleDeveloperToken,
 } from '../../providers/AppleMusicProvider';
-import { apiClient, getBackendUrl, setBackendUrl } from '../../services/api';
+import {
+  PKG_APPLE_MUSIC,
+  PKG_ECHO_MUSIC,
+  supportsExternalMedia,
+} from '../../mobile/externalMedia';
+import {
+  apiClient,
+  getBackendUrl,
+  hasConfiguredBackend,
+  setBackendUrl,
+} from '../../services/api';
 import { DEFAULT_PREFERENCES } from '../../services/storage';
 import '../Library/LibraryPanel.css';
 
@@ -27,19 +37,32 @@ export const SettingsPanel: React.FC = () => {
     setVolume,
     balance,
     setBalance,
+    externalAccessGranted,
+    requestExternalAccess,
+    openExternalApp,
     notify,
   } = usePlayback();
 
   const { tracks, importLocalFiles, clearImportedTracks } = useMusicLibrary();
-  const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>(
-    'checking',
+  const [backendStatus, setBackendStatus] = useState<
+    'standalone' | 'checking' | 'connected' | 'offline'
+  >(() => (hasConfiguredBackend() ? 'checking' : 'standalone'));
+  const [backendMessage, setBackendMessage] = useState(() =>
+    hasConfiguredBackend()
+      ? 'Checking backend API...'
+      : 'Standalone on-device mode (no PC or server needed)',
   );
-  const [backendMessage, setBackendMessage] = useState('Checking backend API...');
   const [backendUrlInput, setBackendUrlInput] = useState(() => getBackendUrl());
   const [appleTokenInput, setAppleTokenInput] = useState(() => getSavedAppleDeveloperToken());
   const echoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const checkBackend = useCallback(async () => {
+    if (!hasConfiguredBackend()) {
+      setBackendStatus('standalone');
+      setBackendMessage('Standalone on-device mode (no PC or server needed)');
+      return;
+    }
+
     setBackendStatus('checking');
     setBackendMessage('Checking backend API...');
 
@@ -49,7 +72,7 @@ export const SettingsPanel: React.FC = () => {
         throw new Error('Backend API returned an unhealthy status.');
       }
       setBackendStatus('connected');
-      setBackendMessage('API reachable. Local playback remains available offline.');
+      setBackendMessage('Cloud/API reachable. Local playback remains available offline.');
     } catch (error) {
       setBackendStatus('offline');
       setBackendMessage(
@@ -59,30 +82,38 @@ export const SettingsPanel: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void checkBackend();
+    if (hasConfiguredBackend()) {
+      void checkBackend();
+    }
   }, [checkBackend]);
 
   return (
     <div className="panel-container">
       <div className="panel-header">
         <span className="panel-title">System Settings</span>
-        <span className="track-row-sub">SIDE B · GUEST / OFFLINE MODE</span>
+        <span className="track-row-sub">SIDE B · STANDALONE / OFFLINE READY</span>
       </div>
 
       <div className="panel-scroll">
         <div className="group-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div className="track-row-main" style={{ cursor: 'default' }}>
-              <span className="track-row-title">Backend API</span>
+              <span className="track-row-title">App Connection Mode</span>
               <span className="track-row-sub">{backendMessage}</span>
             </div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <span className={`mini-btn ${backendStatus === 'connected' ? 'is-active' : ''}`}>
-                {backendStatus === 'checking'
-                  ? 'CHECKING'
-                  : backendStatus === 'connected'
-                    ? 'ONLINE'
-                    : 'OFFLINE'}
+              <span
+                className={`mini-btn ${
+                  backendStatus === 'connected' || backendStatus === 'standalone' ? 'is-active' : ''
+                }`}
+              >
+                {backendStatus === 'standalone'
+                  ? 'STANDALONE'
+                  : backendStatus === 'checking'
+                    ? 'CHECKING'
+                    : backendStatus === 'connected'
+                      ? 'ONLINE'
+                      : 'OFFLINE'}
               </span>
               <button
                 type="button"
@@ -98,7 +129,7 @@ export const SettingsPanel: React.FC = () => {
             <input
               type="url"
               className="retro-input"
-              placeholder="Backend URL (e.g. http://192.168.1.5:3000)"
+              placeholder="Optional Cloud Server URL (e.g. https://side-b-api.onrender.com)"
               value={backendUrlInput}
               onChange={(e) => setBackendUrlInput(e.target.value)}
             />
@@ -118,6 +149,44 @@ export const SettingsPanel: React.FC = () => {
         </div>
 
         {/* Connected Accounts */}
+        {supportsExternalMedia() && (
+          <div className="group-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div className="track-row-main" style={{ cursor: 'default' }}>
+                <span className="track-row-title">Android Live Background Sync</span>
+                <span className="track-row-sub">
+                  {externalAccessGranted
+                    ? 'Active — Apple Music & Echo Music album art and controls sync to the vinyl deck'
+                    : 'Grant Notification Access to mirror Apple Music & Echo Music onto the vinyl'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`retro-btn ${externalAccessGranted ? '' : 'is-primary'}`}
+                onClick={() => void requestExternalAccess()}
+              >
+                {externalAccessGranted ? 'Manage' : 'Enable'}
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => void openExternalApp(PKG_APPLE_MUSIC)}
+              >
+                Open Apple Music ↗
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => void openExternalApp(PKG_ECHO_MUSIC)}
+              >
+                Open Echo Music ↗
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="group-card">
           <div className="track-row-main" style={{ cursor: 'default' }}>
             <span className="track-row-title">Local Storage Engine</span>

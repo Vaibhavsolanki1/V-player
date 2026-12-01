@@ -173,4 +173,57 @@ export class AppleMusicProvider implements ProviderAdapter {
       this.instance.volume = Math.max(0, Math.min(1, volume));
     }
   }
+
+  async search(query: string): Promise<Track[]> {
+    const q = query.trim();
+    if (!q || !this.instance?.isAuthorized) {
+      return [];
+    }
+
+    try {
+      const response = (await this.instance.api.music('/v1/catalog/us/search', {
+        term: q,
+        types: 'songs',
+        limit: '15',
+      })) as {
+        data?: {
+          results?: {
+            songs?: {
+              data?: Array<{
+                id: string;
+                attributes?: {
+                  name?: string;
+                  artistName?: string;
+                  albumName?: string;
+                  durationInMillis?: number;
+                  artwork?: { url?: string };
+                };
+              }>;
+            };
+          };
+        };
+      };
+
+      const songs = response?.data?.results?.songs?.data ?? [];
+      return songs.map((song) => {
+        const attrs = song.attributes ?? {};
+        const artTemplate = attrs.artwork?.url;
+        return {
+          id: `apple-${song.id}`,
+          provider: 'apple' as const,
+          providerTrackId: song.id,
+          title: attrs.name ?? 'Unknown Track',
+          artist: attrs.artistName ?? 'Unknown Artist',
+          album: attrs.albumName ?? 'Apple Music',
+          duration: Math.round((attrs.durationInMillis ?? 180000) / 1000),
+          artworkUrl: artTemplate
+            ? artTemplate.replace('{w}', '300').replace('{h}', '300')
+            : undefined,
+          addedAt: Date.now(),
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
 }

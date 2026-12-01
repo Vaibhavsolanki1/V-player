@@ -1,7 +1,8 @@
 .music-controls-wrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 /* Pixelated 16-band CRT music visualiser */
@@ -9,7 +10,7 @@
   display: grid;
   grid-template-columns: repeat(16, 1fr);
   gap: 3px;
-  height: 36px;
+  height: clamp(24px, 7vh, 34px);
   padding: 4px 6px;
   background: var(--bay-deep);
   border: 1px solid var(--border-mid);
@@ -144,8 +145,8 @@
 }
 
 .play-pause-btn {
-  width: 52px;
-  height: 52px;
+  width: clamp(42px, 11vh, 52px);
+  height: clamp(42px, 11vh, 52px);
   border-radius: 50%;
   display: inline-flex;
   align-items: center;

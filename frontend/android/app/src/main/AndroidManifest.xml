@@ -3,6 +3,7 @@
 
     <queries>
         <package android:name="com.apple.android.music" />
+        <package android:name="echo.music.iad1tya" />
     </queries>
 
     <application
@@ -29,6 +30,16 @@
             </intent-filter>
 
         </activity>
+
+        <service
+            android:name=".SideBNotificationListener"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -1,13 +1,19 @@
 import { Capacitor } from '@capacitor/core';
 
 const BACKEND_URL_KEY = 'sideb_backend_url';
+const ENV_BACKEND_URL = (import.meta.env.VITE_BACKEND_URL ?? '').trim().replace(/\/+$/, '');
 
 export function getBackendUrl(): string {
   try {
-    return (localStorage.getItem(BACKEND_URL_KEY) ?? '').trim().replace(/\/+$/, '');
+    const saved = (localStorage.getItem(BACKEND_URL_KEY) ?? '').trim().replace(/\/+$/, '');
+    return saved || ENV_BACKEND_URL;
   } catch {
-    return '';
+    return ENV_BACKEND_URL;
   }
+}
+
+export function hasConfiguredBackend(): boolean {
+  return Boolean(getBackendUrl()) || !Capacitor.isNativePlatform();
 }
 
 export function setBackendUrl(url: string): string {
@@ -121,4 +127,54 @@ export const apiClient = {
     request('/preferences', { method: 'PATCH', body: JSON.stringify(prefs) }),
   recordPlaybackHistory: (payload: { trackId: string; provider: string; durationPlayed: number }) =>
     request('/playback/history', { method: 'POST', body: JSON.stringify(payload) }),
+
+  getDesktopMedia: (preferred?: string, sessionId?: string) => {
+    const params = new URLSearchParams();
+    if (preferred) params.set('preferred', preferred);
+    if (sessionId) params.set('sessionId', sessionId);
+    const qs = params.toString();
+    return request<{
+      supported: boolean;
+      sessions: Array<{
+        id: string;
+        source: 'apple' | 'echo' | 'other';
+        appName: string;
+        title: string;
+        artist: string;
+        album: string;
+        durationSeconds: number;
+        positionSeconds: number;
+        isPlaying: boolean;
+        artworkUrl: string | null;
+        canPlay: boolean;
+        canPause: boolean;
+        canSkipNext: boolean;
+        canSkipPrevious: boolean;
+        canSeek: boolean;
+      }>;
+      activeSession: {
+        id: string;
+        source: 'apple' | 'echo' | 'other';
+        appName: string;
+        title: string;
+        artist: string;
+        album: string;
+        durationSeconds: number;
+        positionSeconds: number;
+        isPlaying: boolean;
+        artworkUrl: string | null;
+        canPlay: boolean;
+        canPause: boolean;
+        canSkipNext: boolean;
+        canSkipPrevious: boolean;
+        canSeek: boolean;
+      } | null;
+    }>(`/media/now-playing${qs ? `?${qs}` : ''}`);
+  },
+  sendDesktopMediaCommand: (payload: {
+    command: 'toggle' | 'play' | 'pause' | 'next' | 'previous' | 'seek';
+    positionSeconds?: number;
+    sessionId?: string;
+    preferred?: string;
+  }) => request<{ ok: boolean; message: string }>('/media/command', { method: 'POST', body: JSON.stringify(payload) }),
 };

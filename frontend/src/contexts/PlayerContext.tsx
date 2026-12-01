@@ -8,6 +8,21 @@ import React, {
   useState,
 } from 'react';
 import { initAudioSession } from '../mobile/audioSession';
+import {
+  dispatchBackgroundMediaCommand,
+  externalMedia,
+  fetchBackgroundMediaSnapshot,
+  getExternalPackageForProvider,
+  getProviderLabelForPackage,
+  getSystemMediaVolume,
+  PKG_APPLE_MUSIC,
+  PKG_ECHO_MUSIC,
+  setSystemMediaVolume,
+  supportsBackgroundMediaSync,
+  supportsExternalMedia,
+  type ExternalMediaSnapshot,
+  type ExternalTrack,
+} from '../mobile/externalMedia';
 import { enforceLandscapeOrientation } from '../mobile/orientation';
 import { registerMediaControls, updateMediaMetadata } from '../mobile/mediaControls';
 import { AppleMusicProvider } from '../providers/AppleMusicProvider';
@@ -69,6 +84,12 @@ interface PlayerContextValue {
   reorderQueue: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
   connectExternalProvider: (provider: 'apple' | 'echo') => Promise<void>;
+  searchProviderTracks: (query: string) => Promise<Track[]>;
+  externalAccessGranted: boolean;
+  externalTrack: ExternalTrack | null;
+  externalLiveActive: boolean;
+  requestExternalAccess: () => Promise<void>;
+  openExternalApp: (packageName?: string) => Promise<void>;
   notify: (message: string) => void;
 }
 
@@ -105,9 +126,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     Record<MusicProviderId, ProviderConnectionStatus>
   >({
     local: { provider: 'local', connected: true, message: 'Offline device storage ready' },
-    apple: { provider: 'apple', connected: false, message: 'Not connected (MusicKit required)' },
-    echo: { provider: 'echo', connected: true, message: 'Ready — import Echo Music audio files in Settings or Library' },
+    apple: { provider: 'apple', connected: false, message: 'Apple Music app or MusicKit' },
+    echo: { provider: 'echo', connected: true, message: 'Echo Music app or imported files' },
   });
+  const [externalAccessGranted, setExternalAccessGranted] = useState(false);
+  const [externalTrack, setExternalTrack] = useState<ExternalTrack | null>(null);
 
   const currentTrackRef = useRef<Track | null>(currentTrack);
   const queueRef = useRef<Track[]>(queue);
@@ -117,6 +140,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const durationRef = useRef<number>(duration);
   const repeatRef = useRef<RepeatMode>(prefs.repeat);
   const shuffleRef = useRef<boolean>(prefs.shuffle);
+  const lastUserSeekAtRef = useRef<number>(0);
 
   currentTrackRef.current = currentTrack;
   queueRef.current = queue;
@@ -157,6 +181,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localAdapter.setVolume(normalized.muted ? 0 : normalized.volume);
       localAdapter.setBalance(normalized.balance);
       localAdapter.setPlaybackRate(normalized.turntableRpm === 45 ? 1.15 : 1);
+
+      const sysVol = await getSystemMediaVolume();
+      if (sysVol) {
+        setPrefs((p) => ({ ...p, volume: sysVol.volume, muted: sysVol.muted }));
+      }
     })();
   }, [localAdapter]);
 
@@ -192,6 +221,174 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     document.documentElement.setAttribute('data-theme', prefs.theme);
   }, [prefs.theme]);
 
+  const externalLiveActive = Boolean(
+    supportsBackgroundMediaSync() &&
+      externalAccessGranted &&
+      externalTrack &&
+      playbackStatus !== 'playing' &&
+      (activeProvider !== 'local' || externalTrack.isPlaying),
+  );
+
+  const effectiveIsPlaying = externalLiveActive
+    ? Boolean(externalTrack?.isPlaying)
+    : playbackStatus === 'playing';
+
+  const effectiveTrack: Track | null = useMemo(() => {
+    if (externalLiveActive && externalTrack) {
+      const extProvider: MusicProviderId =
+        externalTrack.packageName === PKG_APPLE_MUSIC
+          ? 'apple'
+          : externalTrack.packageName === PKG_ECHO_MUSIC
+            ? 'echo'
+            : activeProvider;
+      return {
+        id: externalTrack.id,
+        provider: extProvider,
+        title: externalTrack.title,
+        artist: externalTrack.artist,
+        album: externalTrack.album,
+        duration: externalTrack.durationSeconds || 180,
+        artworkUrl: externalTrack.artworkUrl ?? undefined,
+        addedAt: Date.now(),
+      };
+    }
+    return currentTrack;
+  }, [externalLiveActive, externalTrack, activeProvider, currentTrack]);
+
+  // Poll & listen to Android or PC background media sessions (follows selected tab)
+  useEffect(() => {
+    if (!supportsBackgroundMediaSync()) return;
+
+    let mounted = true;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+    const applySnapshot = (snapshot: ExternalMediaSnapshot) => {
+      if (!mounted) return;
+      setExternalAccessGranted(snapshot.granted);
+      setExternalTrack(snapshot.track);
+
+      if (snapshot.granted && snapshot.track) {
+        if (
+          snapshot.track.packageName === PKG_APPLE_MUSIC ||
+          snapshot.track.source === 'apple'
+        ) {
+          setProviderStatuses((prev) => ({
+            ...prev,
+            apple: {
+              provider: 'apple',
+              connected: true,
+              message: `Synced: ${snapshot.track?.title}`,
+            },
+          }));
+        } else if (
+          snapshot.track.packageName === PKG_ECHO_MUSIC ||
+          snapshot.track.source === 'echo'
+        ) {
+          setProviderStatuses((prev) => ({
+            ...prev,
+            echo: {
+              provider: 'echo',
+              connected: true,
+              message: `Synced: ${snapshot.track?.title}`,
+            },
+          }));
+        }
+      }
+    };
+
+    const refreshExternal = async () => {
+      try {
+        const snap = await fetchBackgroundMediaSnapshot(activeProviderRef.current);
+        applySnapshot(snap);
+      } catch {
+        // Ignore transient bridge/backend errors
+      }
+    };
+
+    void refreshExternal();
+    const pollTimer = window.setInterval(() => void refreshExternal(), 1800);
+    if (supportsExternalMedia()) {
+      void externalMedia
+        .addListener('nowPlayingChanged', applySnapshot)
+        .then((h) => {
+          if (mounted) listenerHandle = h;
+          else void h.remove();
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      mounted = false;
+      window.clearInterval(pollTimer);
+      if (listenerHandle) void listenerHandle.remove();
+    };
+  }, [activeProvider]);
+
+  // Keep progress bar & visualiser animated while Apple/Echo external audio plays
+  useEffect(() => {
+    if (!externalLiveActive || !externalTrack) return;
+
+    if (Date.now() - lastUserSeekAtRef.current > 1800) {
+      setPosition(externalTrack.positionSeconds || 0);
+    }
+    if (externalTrack.durationSeconds > 0) {
+      setDuration(externalTrack.durationSeconds);
+    }
+    setStatusMessage(
+      `${externalTrack.isPlaying ? 'LIVE' : 'PAUSED'} · ${getProviderLabelForPackage(externalTrack.packageName, externalTrack.appName).toUpperCase()}: ${externalTrack.title.toUpperCase()}`,
+    );
+
+    if (!externalTrack.isPlaying) {
+      setEqBars([1, 1]);
+      setSpectrumBars(new Array(16).fill(1));
+      return;
+    }
+
+    const tick = window.setInterval(() => {
+      setPosition((p) => {
+        const max = externalTrack.durationSeconds || p + 1;
+        return Math.min(max, p + 0.5);
+      });
+      const t = Date.now() / 180;
+      setEqBars([
+        3 + Math.round(Math.abs(Math.sin(t * 1.4)) * 6),
+        3 + Math.round(Math.abs(Math.cos(t * 1.1)) * 6),
+      ]);
+      setSpectrumBars(
+        Array.from({ length: 16 }, (_, i) =>
+          Math.max(1, Math.min(8, Math.round(2 + Math.abs(Math.sin(t + i * 0.55)) * 6))),
+        ),
+      );
+    }, 450);
+
+    return () => window.clearInterval(tick);
+  }, [externalLiveActive, externalTrack]);
+
+  const requestExternalAccess = useCallback(async () => {
+    try {
+      await externalMedia.requestAccess();
+      setStatusMessage('ENABLE NOTIFICATION ACCESS FOR V PLAYER IN ANDROID SETTINGS');
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? err.message.toUpperCase() : 'UNABLE TO OPEN ANDROID SETTINGS',
+      );
+    }
+  }, []);
+
+  const openExternalApp = useCallback(async (packageName?: string) => {
+    try {
+      const targetPkg =
+        packageName ??
+        externalTrack?.packageName ??
+        getExternalPackageForProvider(activeProviderRef.current);
+      await externalMedia.openSourceApp(targetPkg ? { packageName: targetPkg } : undefined);
+    } catch (err) {
+      setStatusMessage(
+        err instanceof Error ? err.message.toUpperCase() : 'UNABLE TO OPEN MUSIC APP',
+      );
+    }
+  }, [externalTrack]);
+
   const playTrack = useCallback(
     async (track: Track, newQueue?: Track[]) => {
       const adapter = adapters[track.provider];
@@ -224,6 +421,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const nextTrack = useCallback(async () => {
+    if (externalLiveActive) {
+      try {
+        await dispatchBackgroundMediaCommand({
+          command: 'next',
+          track: externalTrack,
+          preferredProvider: activeProviderRef.current,
+        });
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'NEXT UNSUPPORTED');
+      }
+      return;
+    }
+
     const list = queueRef.current;
     if (list.length === 0) return;
 
@@ -255,6 +465,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [adapters, playTrack]);
 
   const previousTrack = useCallback(async () => {
+    if (externalLiveActive) {
+      try {
+        await dispatchBackgroundMediaCommand({
+          command: 'previous',
+          track: externalTrack,
+          preferredProvider: activeProviderRef.current,
+        });
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'PREV UNSUPPORTED');
+      }
+      return;
+    }
+
     if (position > 4) {
       await adapters[activeProviderRef.current].seek(0);
       setPosition(0);
@@ -270,6 +493,19 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [adapters, playTrack, position]);
 
   const togglePlayPause = useCallback(async () => {
+    if (externalLiveActive) {
+      try {
+        await dispatchBackgroundMediaCommand({
+          command: 'toggle',
+          track: externalTrack,
+          preferredProvider: activeProviderRef.current,
+        });
+      } catch (err) {
+        setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'TOGGLE FAILED');
+      }
+      return;
+    }
+
     const track = currentTrackRef.current ?? queueRef.current[0] ?? null;
     if (!track) {
       setStatusMessage('NO LOCAL MUSIC FOUND — IMPORT TRACKS IN LIBRARY');
@@ -445,18 +681,46 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [appleAdapter, echoAdapter],
   );
 
-  const seekTo = useCallback(
-    async (seconds: number) => {
-      await adapters[activeProvider].seek(seconds);
-      setPosition(seconds);
+  const searchProviderTracks = useCallback(
+    async (query: string): Promise<Track[]> => {
+      const adapter = adapters[activeProvider];
+      if (!adapter.search) return [];
+      return adapter.search(query);
     },
     [activeProvider, adapters],
+  );
+
+  const seekTo = useCallback(
+    async (seconds: number) => {
+      const clamped = Math.max(0, Math.min(seconds, durationRef.current || seconds));
+      lastUserSeekAtRef.current = Date.now();
+      setPosition(clamped);
+
+      if (externalLiveActive) {
+        try {
+          await dispatchBackgroundMediaCommand({
+            command: 'seek',
+            positionSeconds: clamped,
+            track: externalTrack,
+            preferredProvider: activeProviderRef.current,
+          });
+        } catch (err) {
+          setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'SEEK UNSUPPORTED');
+        }
+        return;
+      }
+
+      await adapters[activeProvider].seek(clamped);
+    },
+    [activeProvider, adapters, externalLiveActive, externalTrack],
   );
 
   const setVolume = useCallback(
     (value: number) => {
       const clamped = Math.max(0, Math.min(1, value));
-      updatePrefs((p) => ({ ...p, volume: clamped, muted: clamped === 0 ? true : false }));
+      const nextMuted = clamped === 0;
+      updatePrefs((p) => ({ ...p, volume: clamped, muted: nextMuted }));
+      void setSystemMediaVolume(clamped, nextMuted);
     },
     [updatePrefs],
   );
@@ -477,7 +741,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const toggleMute = useCallback(() => {
-    updatePrefs((p) => ({ ...p, muted: !p.muted }));
+    updatePrefs((p) => {
+      const nextMuted = !p.muted;
+      void setSystemMediaVolume(p.volume, nextMuted);
+      return { ...p, muted: nextMuted };
+    });
   }, [updatePrefs]);
 
   const setTheme = useCallback(
@@ -563,8 +831,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       value={{
         activeProvider,
         playbackStatus,
-        isPlaying: playbackStatus === 'playing',
-        currentTrack,
+        isPlaying: effectiveIsPlaying,
+        currentTrack: effectiveTrack,
         queue,
         position,
         duration,
@@ -603,6 +871,12 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reorderQueue,
         clearQueue,
         connectExternalProvider,
+        searchProviderTracks,
+        externalAccessGranted,
+        externalTrack,
+        externalLiveActive,
+        requestExternalAccess,
+        openExternalApp,
         notify,
       }}
     >

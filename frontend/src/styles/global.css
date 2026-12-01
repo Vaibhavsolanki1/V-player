@@ -268,8 +268,8 @@ body,
 .control-bay {
   display: flex;
   flex-direction: column;
-  padding: 12px 16px 12px;
-  gap: 10px;
+  padding: 10px 14px;
+  gap: 8px;
   overflow: hidden;
 }
 
@@ -278,8 +278,40 @@ body,
   min-height: 0;
   display: flex;
   flex-direction: column;
+  justify-content: space-evenly;
+  gap: 6px;
+}
+
+.live-bridge-strip {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 4px 8px;
+  background: var(--bay-deep);
+  border: 1px solid var(--border-mid);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.live-bridge-strip.is-synced {
+  border-color: var(--accent-red);
+  color: var(--text-primary);
+}
+
+.live-bridge-btn {
+  padding: 2px 6px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  background: var(--accent-beige);
+  color: var(--text-inverse);
+  border: none;
+  border-radius: 2px;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 /* Scrollbar styling for Library / Queue / Search / Settings */

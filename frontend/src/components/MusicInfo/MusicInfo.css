@@ -1,14 +1,15 @@
 .music-info-row {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-height: 0;
-  padding: 4px 2px;
+  padding: 2px;
+  flex-shrink: 1;
 }
 
 .album-art-frame {
-  width: clamp(86px, 17vh, 114px);
-  height: clamp(86px, 17vh, 114px);
+  width: clamp(68px, 19vh, 104px);
+  height: clamp(68px, 19vh, 104px);
   flex-shrink: 0;
   background: var(--bay-deep);
   border: 2px solid var(--border-mid);
