@@ -86,11 +86,6 @@ const PlayerDeck: React.FC = () => {
         <div className={`crt-scanlines ${dimMode ? 'is-dim' : ''}`} aria-hidden="true" />
       )}
 
-      <div className="portrait-guard" role="alert">
-        <div className="portrait-guard-badge">SIDE B · LANDSCAPE ONLY</div>
-        <p>Rotate your device horizontally to operate the vinyl deck.</p>
-      </div>
-
       <main className="sideb-chassis" aria-label="SIDE B Music Player">
         <div className="chassis-topbar">
           <div className="chassis-brand">

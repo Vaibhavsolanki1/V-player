@@ -23,7 +23,6 @@ import {
   type ExternalMediaSnapshot,
   type ExternalTrack,
 } from '../mobile/externalMedia';
-import { enforceLandscapeOrientation } from '../mobile/orientation';
 import { registerMediaControls, updateMediaMetadata } from '../mobile/mediaControls';
 import { AppleMusicProvider } from '../providers/AppleMusicProvider';
 import { EchoMusicProvider } from '../providers/EchoMusicProvider';
@@ -31,12 +30,13 @@ import { LocalProvider } from '../providers/LocalProvider';
 import { audioEngine } from '../services/audio';
 import { DEFAULT_PREFERENCES, getMetaValue, setMetaValue } from '../services/storage';
 import type { MusicProviderId, ProviderConnectionStatus, Track } from '../types/music';
-import type {
+import {
   ActivePanel,
   PlaybackStatus,
   ProviderAdapter,
   RepeatMode,
   ThemeVariant,
+  TurntableRpm,
   UserPreferences,
 } from '../types/player';
 import { useLibraryContext } from './LibraryContext';
@@ -55,7 +55,7 @@ interface PlayerContextValue {
   shuffle: boolean;
   repeat: RepeatMode;
   theme: ThemeVariant;
-  turntableRpm: 33 | 45;
+  turntableRpm: TurntableRpm;
   animationsEnabled: boolean;
   crtScanlines: boolean;
   eqBars: number[];
@@ -77,6 +77,7 @@ interface PlayerContextValue {
   cycleRepeat: () => void;
   setTheme: (theme: ThemeVariant) => void;
   toggleRpm: () => void;
+  setTurntableRpm: (rpm: TurntableRpm) => void;
   setAnimationsEnabled: (enabled: boolean) => void;
   setCrtScanlines: (enabled: boolean) => void;
   addToQueue: (track: Track, playNext?: boolean) => void;
@@ -163,9 +164,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
-  // Load saved preferences and lock landscape on startup
+  // Load saved preferences on startup (supports both landscape and portrait rotation)
   useEffect(() => {
-    void enforceLandscapeOrientation();
     void (async () => {
       const saved = await getMetaValue<UserPreferences>('user_preferences', DEFAULT_PREFERENCES);
       const merged = { ...DEFAULT_PREFERENCES, ...saved };
@@ -175,12 +175,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         merged.defaultProvider === 'echo'
           ? merged.defaultProvider
           : 'local';
-      const normalized = { ...merged, defaultProvider: validProvider };
+      const validRpms: TurntableRpm[] = [16, 24, 33, 45, 78];
+      const validRpm: TurntableRpm = validRpms.includes(merged.turntableRpm)
+        ? merged.turntableRpm
+        : 33;
+      const normalized = { ...merged, defaultProvider: validProvider, turntableRpm: validRpm };
       setPrefs(normalized);
       setActiveProvider(validProvider);
       localAdapter.setVolume(normalized.muted ? 0 : normalized.volume);
       localAdapter.setBalance(normalized.balance);
-      localAdapter.setPlaybackRate(normalized.turntableRpm === 45 ? 1.15 : 1);
+      localAdapter.setPlaybackRate(1);
 
       const sysVol = await getSystemMediaVolume();
       if (sysVol) {
@@ -207,10 +211,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [prefs.volume, prefs.muted, activeProvider, adapters]);
 
   useEffect(() => {
-    const rate = prefs.turntableRpm === 45 ? 1.15 : 1;
-    localAdapter.setPlaybackRate(rate);
-    echoAdapter.setPlaybackRate(rate);
-  }, [prefs.turntableRpm, localAdapter, echoAdapter]);
+    localAdapter.setPlaybackRate(1);
+    echoAdapter.setPlaybackRate(1);
+  }, [localAdapter, echoAdapter]);
 
   useEffect(() => {
     localAdapter.setBalance(prefs.balance);
@@ -774,12 +777,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [updatePrefs]);
 
   const toggleRpm = useCallback(() => {
+    const order: TurntableRpm[] = [16, 24, 33, 45, 78];
     updatePrefs((p) => {
-      const next: 33 | 45 = p.turntableRpm === 33 ? 45 : 33;
-      setStatusMessage(`TURNTABLE SPEED: ${next} RPM`);
+      const idx = order.indexOf(p.turntableRpm);
+      const next = order[(idx + 1) % order.length];
+      setStatusMessage(`VINYL ROTATION: ${next} RPM`);
       return { ...p, turntableRpm: next };
     });
   }, [updatePrefs]);
+
+  const setTurntableRpm = useCallback(
+    (rpm: TurntableRpm) => {
+      updatePrefs((p) => ({ ...p, turntableRpm: rpm }));
+      setStatusMessage(`VINYL ROTATION: ${rpm} RPM`);
+    },
+    [updatePrefs],
+  );
 
   const setAnimationsEnabled = useCallback(
     (enabled: boolean) => updatePrefs((p) => ({ ...p, animationsEnabled: enabled })),
@@ -864,6 +877,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cycleRepeat,
         setTheme,
         toggleRpm,
+        setTurntableRpm,
         setAnimationsEnabled,
         setCrtScanlines,
         addToQueue,

@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 6px;
   overflow: hidden;
 }
 
@@ -15,6 +15,8 @@
   pointer-events: none;
   image-rendering: pixelated;
   opacity: 0.85;
+  filter: blur(5px);
+  transform: scale(1.07);
 }
 
 .mario-scrim {
@@ -187,17 +189,19 @@
 .turntable-platter {
   position: relative;
   z-index: 2;
-  width: min(100%, 290px);
+  height: min(94%, 360px);
+  width: auto;
+  max-width: 92%;
   aspect-ratio: 1 / 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-left: 10px;
+  margin-left: 16px;
 }
 
 .vinyl-disc-btn {
-  width: 92%;
-  height: 92%;
+  width: 97%;
+  height: 97%;
   border-radius: 50%;
   border: 3px solid #2b2520;
   background: transparent;
@@ -208,6 +212,14 @@
   box-shadow:
     0 0 0 3px #090807,
     0 12px 26px rgba(0, 0, 0, 0.8);
+}
+
+@media (orientation: portrait) {
+  .turntable-platter {
+    height: min(92%, 340px);
+    width: min(76vw, 340px);
+    margin-left: 12px;
+  }
 }
 
 .vinyl-disc-btn.is-scrubbing {

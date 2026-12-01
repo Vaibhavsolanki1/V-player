@@ -2,6 +2,8 @@ import type { MusicProviderId, Track } from './music';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
+export type TurntableRpm = 16 | 24 | 33 | 45 | 78;
+
 export type ThemeVariant = 'red' | 'grey' | 'white';
 
 export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -26,7 +28,7 @@ export interface UserPreferences {
   theme: ThemeVariant;
   animationsEnabled: boolean;
   crtScanlines: boolean;
-  turntableRpm: 33 | 45;
+  turntableRpm: TurntableRpm;
 }
 
 export interface ProviderPlaybackSnapshot {

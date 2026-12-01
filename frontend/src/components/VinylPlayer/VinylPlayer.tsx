@@ -7,6 +7,22 @@ import './VinylPlayer.css';
 const EQ_ROWS = 10;
 const SECONDS_PER_ROTATION = 30;
 
+const RPM_SPIN_DURATION: Record<number, string> = {
+  16: '9s',
+  24: '6s',
+  33: '3.8s',
+  45: '2.4s',
+  78: '1.4s',
+};
+
+const RPM_KNOB_ANGLE: Record<number, number> = {
+  16: -55,
+  24: -25,
+  33: 0,
+  45: 32,
+  78: 62,
+};
+
 export const VinylPlayer: React.FC = () => {
   const {
     isPlaying,
@@ -22,7 +38,8 @@ export const VinylPlayer: React.FC = () => {
     notify,
   } = usePlayback();
 
-  const spinDuration = turntableRpm === 45 ? '1.75s' : '2.4s';
+  const spinDuration = RPM_SPIN_DURATION[turntableRpm] ?? '3.8s';
+  const knobAngle = RPM_KNOB_ANGLE[turntableRpm] ?? 0;
   const coverUrl = currentTrack?.artworkUrl || DEFAULT_RETRO_ARTWORK;
 
   const discRef = useRef<HTMLButtonElement | null>(null);
@@ -302,26 +319,17 @@ export const VinylPlayer: React.FC = () => {
             />
 
             {/* Subtle vinyl tint & diagonal specular sheen over cover */}
-            <circle cx="100" cy="100" r="95" fill="rgba(14, 12, 11, 0.28)" />
+            <circle cx="100" cy="100" r="95" fill="rgba(14, 12, 11, 0.2)" />
             <path
               d="M100 100 L30 22 A95 95 0 0 1 74 8 Z"
               fill="#ffffff"
-              opacity="0.11"
+              opacity="0.1"
             />
             <path
               d="M100 100 L170 178 A95 95 0 0 1 126 192 Z"
               fill="#ffffff"
-              opacity="0.09"
+              opacity="0.08"
             />
-
-            {/* Concentric pixel grooves over full disc */}
-            <circle cx="100" cy="100" r="91" fill="none" stroke="rgba(10, 9, 8, 0.65)" strokeWidth="1.5" />
-            <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="1" />
-            <circle cx="100" cy="100" r="73" fill="none" stroke="rgba(10, 9, 8, 0.6)" strokeWidth="1.5" />
-            <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="1" />
-            <circle cx="100" cy="100" r="55" fill="none" stroke="rgba(10, 9, 8, 0.6)" strokeWidth="1.5" />
-            <circle cx="100" cy="100" r="46" fill="none" stroke="rgba(255, 255, 255, 0.08)" strokeWidth="1" />
-            <circle cx="100" cy="100" r="37" fill="none" stroke="rgba(10, 9, 8, 0.65)" strokeWidth="1.5" />
 
             {/* Solid red center label */}
             <circle
@@ -391,15 +399,18 @@ export const VinylPlayer: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom-left turntable RPM knob (33 / 45 RPM) */}
+      {/* Bottom-left turntable RPM knob (16 / 24 / 33 / 45 / 78 RPM) */}
       <button
         type="button"
         className="rpm-knob-btn"
         onClick={toggleRpm}
-        title={`Turntable speed: ${turntableRpm} RPM (Click to switch 33 / 45 RPM)`}
-        aria-label={`Turntable speed ${turntableRpm} RPM`}
+        title={`Vinyl rotation: ${turntableRpm} RPM (Tap to cycle slower/faster)`}
+        aria-label={`Vinyl rotation speed ${turntableRpm} RPM`}
       >
-        <span className={`rpm-knob-dial ${turntableRpm === 45 ? 'is-45' : ''}`} />
+        <span
+          className="rpm-knob-dial"
+          style={{ transform: `rotate(${knobAngle}deg)` }}
+        />
         <span className="rpm-knob-label">{turntableRpm} RPM</span>
       </button>
 

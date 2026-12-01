@@ -333,35 +333,26 @@ body,
   background: var(--text-secondary);
 }
 
-/* Portrait warning overlay for web browsers; native Capacitor locks landscape */
-.portrait-guard {
-  display: none;
-}
-
+/* Portrait orientation: Vinyl on top, Controls at bottom */
 @media (orientation: portrait) {
-  .portrait-guard {
-    position: fixed;
-    inset: 0;
-    z-index: 120;
-    background: var(--bg-void);
-    color: var(--text-primary);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 24px;
-    text-align: center;
-    font-family: var(--font-mono);
+  .chassis-deck {
+    grid-template-columns: 1fr;
+    grid-template-rows: 46% 54%;
+    gap: 8px;
   }
 
-  .portrait-guard-badge {
-    border: 2px solid var(--accent-red);
-    color: var(--accent-beige);
-    padding: 8px 14px;
-    font-size: 13px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
+  .chassis-status-pill {
+    display: none;
+  }
+
+  .chassis-topbar {
+    gap: 4px;
+    padding: 0 2px;
+  }
+
+  .control-bay {
+    padding: 8px 10px;
+    gap: 6px;
   }
 }
 

@@ -286,3 +286,19 @@
   background: var(--chassis-raised);
   border-color: var(--border-mid);
 }
+
+@media (orientation: portrait) {
+  .bottom-utility-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .audio-sliders-group {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .quick-actions {
+    margin-left: auto;
+  }
+}

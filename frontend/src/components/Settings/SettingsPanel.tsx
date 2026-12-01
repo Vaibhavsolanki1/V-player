@@ -28,7 +28,7 @@ export const SettingsPanel: React.FC = () => {
     theme,
     setTheme,
     turntableRpm,
-    toggleRpm,
+    setTurntableRpm,
     animationsEnabled,
     setAnimationsEnabled,
     crtScanlines,
@@ -303,10 +303,19 @@ export const SettingsPanel: React.FC = () => {
 
         {/* Turntable & Motion Preferences */}
         <div className="group-card">
-          <span className="track-row-title">Turntable Speed</span>
-          <button type="button" className="retro-btn" onClick={toggleRpm}>
-            {turntableRpm} RPM
-          </button>
+          <span className="track-row-title">Vinyl Rotation Speed</span>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {([16, 24, 33, 45, 78] as const).map((rpm) => (
+              <button
+                key={rpm}
+                type="button"
+                className={`mini-btn ${turntableRpm === rpm ? 'is-active' : ''}`}
+                onClick={() => setTurntableRpm(rpm)}
+              >
+                {rpm}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="group-card">
