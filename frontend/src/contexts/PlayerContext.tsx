@@ -35,6 +35,7 @@ import {
   PlaybackStatus,
   ProviderAdapter,
   RepeatMode,
+  ScreensaverIdleSeconds,
   ThemeVariant,
   TurntableRpm,
   UserPreferences,
@@ -58,6 +59,8 @@ interface PlayerContextValue {
   turntableRpm: TurntableRpm;
   animationsEnabled: boolean;
   crtScanlines: boolean;
+  screensaverIdleSeconds: ScreensaverIdleSeconds;
+  screensaverKeepAwake: boolean;
   eqBars: number[];
   spectrumBars: number[];
   activePanel: ActivePanel;
@@ -80,6 +83,8 @@ interface PlayerContextValue {
   setTurntableRpm: (rpm: TurntableRpm) => void;
   setAnimationsEnabled: (enabled: boolean) => void;
   setCrtScanlines: (enabled: boolean) => void;
+  setScreensaverIdleSeconds: (seconds: ScreensaverIdleSeconds) => void;
+  setScreensaverKeepAwake: (enabled: boolean) => void;
   addToQueue: (track: Track, playNext?: boolean) => void;
   removeFromQueue: (trackId: string) => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
@@ -171,15 +176,27 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const merged = { ...DEFAULT_PREFERENCES, ...saved };
       const validProvider: MusicProviderId =
         merged.defaultProvider === 'local' ||
-        merged.defaultProvider === 'apple' ||
-        merged.defaultProvider === 'echo'
+          merged.defaultProvider === 'apple' ||
+          merged.defaultProvider === 'echo'
           ? merged.defaultProvider
           : 'local';
       const validRpms: TurntableRpm[] = [16, 24, 33, 45, 78];
       const validRpm: TurntableRpm = validRpms.includes(merged.turntableRpm)
         ? merged.turntableRpm
         : 33;
-      const normalized = { ...merged, defaultProvider: validProvider, turntableRpm: validRpm };
+      const validIdleOptions: ScreensaverIdleSeconds[] = [0, 30, 60, 180];
+      const validIdle: ScreensaverIdleSeconds = validIdleOptions.includes(
+        merged.screensaverIdleSeconds,
+      )
+        ? merged.screensaverIdleSeconds
+        : DEFAULT_PREFERENCES.screensaverIdleSeconds;
+      const normalized = {
+        ...merged,
+        defaultProvider: validProvider,
+        turntableRpm: validRpm,
+        screensaverIdleSeconds: validIdle,
+        screensaverKeepAwake: Boolean(merged.screensaverKeepAwake),
+      };
       setPrefs(normalized);
       setActiveProvider(validProvider);
       localAdapter.setVolume(normalized.muted ? 0 : normalized.volume);
@@ -226,10 +243,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const externalLiveActive = Boolean(
     supportsBackgroundMediaSync() &&
-      externalAccessGranted &&
-      externalTrack &&
-      playbackStatus !== 'playing' &&
-      (activeProvider !== 'local' || externalTrack.isPlaying),
+    externalAccessGranted &&
+    externalTrack &&
+    playbackStatus !== 'playing' &&
+    (activeProvider !== 'local' || externalTrack.isPlaying),
   );
 
   const effectiveIsPlaying = externalLiveActive
@@ -317,7 +334,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (mounted) listenerHandle = h;
           else void h.remove();
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return () => {
@@ -804,6 +821,24 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [updatePrefs],
   );
 
+  const setScreensaverIdleSeconds = useCallback(
+    (seconds: ScreensaverIdleSeconds) => {
+      updatePrefs((p) => ({ ...p, screensaverIdleSeconds: seconds }));
+      setStatusMessage(
+        seconds === 0 ? 'SCREEN SAVER AUTO-IDLE: OFF' : `SCREEN SAVER AUTO-IDLE: ${seconds}S`,
+      );
+    },
+    [updatePrefs],
+  );
+
+  const setScreensaverKeepAwake = useCallback(
+    (enabled: boolean) => {
+      updatePrefs((p) => ({ ...p, screensaverKeepAwake: enabled }));
+      setStatusMessage(enabled ? 'SCREEN SAVER WAKE LOCK: ON' : 'SCREEN SAVER WAKE LOCK: OFF');
+    },
+    [updatePrefs],
+  );
+
   const addToQueue = useCallback((track: Track, playNext = false) => {
     setQueue((prev) => {
       const filtered = prev.filter((t) => t.id !== track.id);
@@ -858,6 +893,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         turntableRpm: prefs.turntableRpm,
         animationsEnabled: prefs.animationsEnabled,
         crtScanlines: prefs.crtScanlines,
+        screensaverIdleSeconds: prefs.screensaverIdleSeconds,
+        screensaverKeepAwake: prefs.screensaverKeepAwake,
         eqBars,
         spectrumBars,
         activePanel,
@@ -880,6 +917,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTurntableRpm,
         setAnimationsEnabled,
         setCrtScanlines,
+        setScreensaverIdleSeconds,
+        setScreensaverKeepAwake,
         addToQueue,
         removeFromQueue,
         reorderQueue,

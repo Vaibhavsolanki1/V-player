@@ -20,6 +20,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   animationsEnabled: true,
   crtScanlines: true,
   turntableRpm: 33,
+  screensaverIdleSeconds: 60,
+  screensaverKeepAwake: true,
 };
 
 function openDb(): Promise<IDBDatabase> {

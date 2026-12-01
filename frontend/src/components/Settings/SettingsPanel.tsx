@@ -33,6 +33,10 @@ export const SettingsPanel: React.FC = () => {
     setAnimationsEnabled,
     crtScanlines,
     setCrtScanlines,
+    screensaverIdleSeconds,
+    setScreensaverIdleSeconds,
+    screensaverKeepAwake,
+    setScreensaverKeepAwake,
     volume,
     setVolume,
     balance,
@@ -337,6 +341,48 @@ export const SettingsPanel: React.FC = () => {
             onClick={() => setCrtScanlines(!crtScanlines)}
           >
             {crtScanlines ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="group-card">
+          <div className="track-row-main" style={{ cursor: 'default' }}>
+            <span className="track-row-title">Screen Saver Auto-Idle</span>
+            <span className="track-row-sub">
+              Hide controls after inactivity & show spinning vinyl
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {(
+              [
+                { value: 0, label: 'OFF' },
+                { value: 30, label: '30S' },
+                { value: 60, label: '1M' },
+                { value: 180, label: '3M' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className={`mini-btn ${screensaverIdleSeconds === opt.value ? 'is-active' : ''}`}
+                onClick={() => setScreensaverIdleSeconds(opt.value)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="group-card">
+          <div className="track-row-main" style={{ cursor: 'default' }}>
+            <span className="track-row-title">Screen Saver Wake Lock</span>
+            <span className="track-row-sub">Keep display awake while Screen Saver is active</span>
+          </div>
+          <button
+            type="button"
+            className={`retro-btn ${screensaverKeepAwake ? 'is-primary' : ''}`}
+            onClick={() => setScreensaverKeepAwake(!screensaverKeepAwake)}
+          >
+            {screensaverKeepAwake ? 'ON' : 'OFF'}
           </button>
         </div>
 

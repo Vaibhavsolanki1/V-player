@@ -18,6 +18,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "Fullscreen")
 public class FullscreenPlugin extends Plugin {
     private boolean fullscreenEnabled = false;
+    private boolean keepScreenOnEnabled = false;
 
     @PluginMethod
     public void setFullscreen(PluginCall call) {
@@ -37,13 +38,46 @@ public class FullscreenPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void setKeepScreenOn(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        keepScreenOnEnabled = enabled;
+
+        if (getActivity() == null) {
+            call.reject("Activity unavailable");
+            return;
+        }
+
+        getActivity().runOnUiThread(() -> {
+            applyKeepScreenOn(getActivity().getWindow(), enabled);
+            JSObject res = new JSObject();
+            res.put("enabled", enabled);
+            call.resolve(res);
+        });
+    }
+
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
-        if (fullscreenEnabled && getActivity() != null) {
-            getActivity().runOnUiThread(() ->
-                applyFullscreen(getActivity().getWindow(), true)
-            );
+        if (getActivity() == null) return;
+        if (fullscreenEnabled || keepScreenOnEnabled) {
+            getActivity().runOnUiThread(() -> {
+                if (fullscreenEnabled) {
+                    applyFullscreen(getActivity().getWindow(), true);
+                }
+                if (keepScreenOnEnabled) {
+                    applyKeepScreenOn(getActivity().getWindow(), true);
+                }
+            });
+        }
+    }
+
+    public static void applyKeepScreenOn(Window window, boolean enabled) {
+        if (window == null) return;
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
     }
 

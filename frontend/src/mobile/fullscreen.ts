@@ -2,9 +2,12 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 
 interface FullscreenNativePlugin {
   setFullscreen(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
+  setKeepScreenOn(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
 }
 
 const FullscreenNative = registerPlugin<FullscreenNativePlugin>('Fullscreen');
+
+let webWakeLock: { release: () => Promise<void> } | null = null;
 
 /**
  * Toggles true fullscreen across both native Android (hides notification/status bar,
@@ -31,5 +34,35 @@ export async function setAppFullscreen(enabled: boolean): Promise<boolean> {
   }
 
   return enabled;
+}
+
+/**
+ * Keeps the device screen awake while in Screen Saver / ambient playback mode.
+ */
+export async function setKeepScreenAwake(enabled: boolean): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await FullscreenNative.setKeepScreenOn({ enabled });
+    } catch {
+      // Non-fatal if plugin call fails
+    }
+    return;
+  }
+
+  try {
+    if (enabled) {
+      if (!webWakeLock && 'wakeLock' in navigator) {
+        const nav = navigator as Navigator & {
+          wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+        };
+        webWakeLock = (await nav.wakeLock?.request('screen')) ?? null;
+      }
+    } else if (webWakeLock) {
+      await webWakeLock.release();
+      webWakeLock = null;
+    }
+  } catch {
+    // Non-fatal if Wake Lock API is unsupported or denied
+  }
 }
 

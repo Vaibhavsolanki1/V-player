@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { LibraryPanel } from './components/Library/LibraryPanel';
 import { MusicControls } from './components/MusicControls/MusicControls';
@@ -13,13 +13,17 @@ import { PlayerProvider } from './contexts/PlayerContext';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useMusicLibrary } from './hooks/useMusicLibrary';
 import { usePlayback } from './hooks/usePlayback';
-import { setAppFullscreen } from './mobile/fullscreen';
+import { setAppFullscreen, setKeepScreenAwake } from './mobile/fullscreen';
+import { formatDuration } from './services/storage';
 
 const PlayerDeck: React.FC = () => {
   useKeyboardShortcuts();
 
   const {
     isPlaying,
+    currentTrack,
+    position,
+    duration,
     activePanel,
     setActivePanel,
     statusMessage,
@@ -27,6 +31,8 @@ const PlayerDeck: React.FC = () => {
     setTheme,
     crtScanlines,
     animationsEnabled,
+    screensaverIdleSeconds,
+    screensaverKeepAwake,
     nextTrack,
     previousTrack,
     togglePlayPause,
@@ -36,7 +42,72 @@ const PlayerDeck: React.FC = () => {
   const { importLocalFiles } = useMusicLibrary();
   const [dimMode, setDimMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isScreensaver, setIsScreensaver] = useState(false);
+  const screensaverEnteredAtRef = useRef<number>(0);
   const touchStartX = useRef<number | null>(null);
+
+  const enterScreensaver = useCallback(() => {
+    screensaverEnteredAtRef.current = Date.now();
+    setIsScreensaver(true);
+  }, []);
+
+  const exitScreensaver = useCallback(() => {
+    setIsScreensaver(false);
+  }, []);
+
+  useEffect(() => {
+    void setKeepScreenAwake(isScreensaver && screensaverKeepAwake);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && isScreensaver && screensaverKeepAwake) {
+        void setKeepScreenAwake(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      void setKeepScreenAwake(false);
+    };
+  }, [isScreensaver, screensaverKeepAwake]);
+
+  useEffect(() => {
+    if (isScreensaver || screensaverIdleSeconds <= 0) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const resetTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        enterScreensaver();
+      }, screensaverIdleSeconds * 1000);
+    };
+
+    const events: (keyof WindowEventMap)[] = [
+      'pointerdown',
+      'keydown',
+      'wheel',
+      'touchstart',
+      'mousemove',
+    ];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+  }, [enterScreensaver, isScreensaver, screensaverIdleSeconds]);
+
+  useEffect(() => {
+    if (!isScreensaver) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (Date.now() - screensaverEnteredAtRef.current < 350) return;
+      e.preventDefault();
+      e.stopPropagation();
+      exitScreensaver();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [exitScreensaver, isScreensaver]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -78,12 +149,40 @@ const PlayerDeck: React.FC = () => {
 
   return (
     <div
-      className={`app-viewport ${isFullscreen ? 'is-fullscreen' : ''} ${animationsEnabled ? '' : 'reduced-motion'}`}
+      className={`app-viewport ${isFullscreen ? 'is-fullscreen' : ''} ${isScreensaver ? 'is-screensaver' : ''} ${animationsEnabled ? '' : 'reduced-motion'}`}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => void handleDrop(e)}
     >
       {crtScanlines && (
         <div className={`crt-scanlines ${dimMode ? 'is-dim' : ''}`} aria-hidden="true" />
+      )}
+
+      {isScreensaver && (
+        <div
+          className="screensaver-overlay"
+          role="button"
+          tabIndex={0}
+          aria-label="Exit Screen Saver"
+          onPointerDown={() => {
+            if (Date.now() - screensaverEnteredAtRef.current >= 350) {
+              exitScreensaver();
+            }
+          }}
+        >
+          <div className="screensaver-info">
+            <div className="screensaver-track-title">
+              {currentTrack?.title ?? 'NO TRACK LOADED'}
+            </div>
+            <div className="screensaver-track-sub">
+              {currentTrack
+                ? `${currentTrack.artist}${duration > 0 ? ` · ${formatDuration(position)} / ${formatDuration(duration)}` : ''}`
+                : 'SIDE B STANDBY'}
+            </div>
+            <div className="screensaver-hint">
+              {isPlaying ? 'SPINNING' : 'PAUSED'} · TAP OR PRESS ANY KEY TO WAKE
+            </div>
+          </div>
+        </div>
       )}
 
       <main className="sideb-chassis" aria-label="SIDE B Music Player">
@@ -114,6 +213,21 @@ const PlayerDeck: React.FC = () => {
           </div>
 
           <div className="chassis-window-btns">
+            <button
+              type="button"
+              className="win-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                enterScreensaver();
+              }}
+              title="Screen Saver Mode"
+              aria-label="Screen Saver Mode"
+            >
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4">
+                <circle cx="6" cy="6" r="4.3" />
+                <circle cx="6" cy="6" r="1.4" />
+              </svg>
+            </button>
             <button
               type="button"
               className="win-btn"

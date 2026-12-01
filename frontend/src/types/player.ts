@@ -4,6 +4,8 @@ export type RepeatMode = 'off' | 'all' | 'one';
 
 export type TurntableRpm = 16 | 24 | 33 | 45 | 78;
 
+export type ScreensaverIdleSeconds = 0 | 30 | 60 | 180;
+
 export type ThemeVariant = 'red' | 'grey' | 'white';
 
 export type PlaybackStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -29,6 +31,8 @@ export interface UserPreferences {
   animationsEnabled: boolean;
   crtScanlines: boolean;
   turntableRpm: TurntableRpm;
+  screensaverIdleSeconds: ScreensaverIdleSeconds;
+  screensaverKeepAwake: boolean;
 }
 
 export interface ProviderPlaybackSnapshot {
