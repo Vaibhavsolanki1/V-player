@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">SIDE B</string>
-    <string name="title_activity_main">SIDE B</string>
+    <string name="app_name">V Player</string>
+    <string name="title_activity_main">V Player</string>
     <string name="package_name">com.sideb.player</string>
     <string name="custom_url_scheme">com.sideb.player</string>
 </resources>

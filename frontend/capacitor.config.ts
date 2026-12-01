@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.sideb.player',
-  appName: 'SIDE B',
+  appName: 'V Player',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

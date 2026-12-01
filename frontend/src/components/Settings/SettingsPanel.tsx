@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useMusicLibrary } from '../../hooks/useMusicLibrary';
 import { usePlayback } from '../../hooks/usePlayback';
+import { supportsExternalMedia } from '../../mobile/externalMedia';
 import { apiClient } from '../../services/api';
 import { DEFAULT_PREFERENCES } from '../../services/storage';
 import '../Library/LibraryPanel.css';
@@ -85,6 +86,20 @@ export const SettingsPanel: React.FC = () => {
               Retry
             </button>
           </div>
+        </div>
+
+        <div className="group-card">
+          <div className="track-row-main" style={{ cursor: 'default' }}>
+            <span className="track-row-title">External Now Playing</span>
+            <span className="track-row-sub">
+              {supportsExternalMedia()
+                ? 'Android system media sessions · enable access from the Player panel'
+                : 'System-wide external playback detection is available on Android only'}
+            </span>
+          </div>
+          <span className="mini-btn">
+            {supportsExternalMedia() ? 'ANDROID' : 'UNAVAILABLE'}
+          </span>
         </div>
 
         {/* Connected Accounts */}

@@ -16,6 +16,7 @@
 - Unified frontend playback engine (`PlayerContext`) and provider adapters (`LocalProvider`, `SpotifyProvider`, `AppleMusicProvider`).
 - Offline-first local music playback, file import, IndexedDB/SQLite metadata persistence (never uploading local audio files to backend).
 - Native mobile functionality via Capacitor: landscape lock (`landscape-left` / `landscape-right`), background audio playback, lock-screen / Control Center / notification controls, Bluetooth & headphone controls, and audio interruption handling.
+- Android external Now Playing (user-granted notification access): mirror another app's active media-session metadata, artwork, and supported transport controls; system-wide detection is not available on iOS or web.
 - Consumption of `/api/v1` REST contracts for auth, provider connections, metadata/playlist/favorites/queue/history/preferences sync, and search coordination.
 
 ### Backend Developer Scope (`backend/` — Separate Owner)
