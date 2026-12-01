@@ -11,8 +11,8 @@ import { initAudioSession } from '../mobile/audioSession';
 import { enforceLandscapeOrientation } from '../mobile/orientation';
 import { registerMediaControls, updateMediaMetadata } from '../mobile/mediaControls';
 import { AppleMusicProvider } from '../providers/AppleMusicProvider';
+import { EchoMusicProvider } from '../providers/EchoMusicProvider';
 import { LocalProvider } from '../providers/LocalProvider';
-import { SpotifyProvider } from '../providers/SpotifyProvider';
 import { audioEngine } from '../services/audio';
 import { DEFAULT_PREFERENCES, getMetaValue, setMetaValue } from '../services/storage';
 import type { MusicProviderId, ProviderConnectionStatus, Track } from '../types/music';
@@ -68,7 +68,7 @@ interface PlayerContextValue {
   removeFromQueue: (trackId: string) => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
   clearQueue: () => void;
-  connectExternalProvider: (provider: 'spotify' | 'apple') => Promise<void>;
+  connectExternalProvider: (provider: 'apple' | 'echo') => Promise<void>;
   notify: (message: string) => void;
 }
 
@@ -78,16 +78,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const { tracks, recordRecentlyPlayed } = useLibraryContext();
 
   const localAdapter = useMemo(() => new LocalProvider(), []);
-  const spotifyAdapter = useMemo(() => new SpotifyProvider(), []);
   const appleAdapter = useMemo(() => new AppleMusicProvider(), []);
+  const echoAdapter = useMemo(() => new EchoMusicProvider(), []);
 
   const adapters = useMemo<Record<MusicProviderId, ProviderAdapter>>(
     () => ({
       local: localAdapter,
-      spotify: spotifyAdapter,
       apple: appleAdapter,
+      echo: echoAdapter,
     }),
-    [localAdapter, spotifyAdapter, appleAdapter],
+    [localAdapter, appleAdapter, echoAdapter],
   );
 
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFERENCES);
@@ -105,8 +105,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     Record<MusicProviderId, ProviderConnectionStatus>
   >({
     local: { provider: 'local', connected: true, message: 'Offline device storage ready' },
-    spotify: { provider: 'spotify', connected: false, message: 'Not connected (OAuth required)' },
     apple: { provider: 'apple', connected: false, message: 'Not connected (MusicKit required)' },
+    echo: { provider: 'echo', connected: false, message: 'Import Echo Music tracks via Local Library' },
   });
 
   const currentTrackRef = useRef<Track | null>(currentTrack);
@@ -145,11 +145,18 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void (async () => {
       const saved = await getMetaValue<UserPreferences>('user_preferences', DEFAULT_PREFERENCES);
       const merged = { ...DEFAULT_PREFERENCES, ...saved };
-      setPrefs(merged);
-      setActiveProvider(merged.defaultProvider);
-      localAdapter.setVolume(merged.muted ? 0 : merged.volume);
-      localAdapter.setBalance(merged.balance);
-      localAdapter.setPlaybackRate(merged.turntableRpm === 45 ? 1.15 : 1);
+      const validProvider: MusicProviderId =
+        merged.defaultProvider === 'local' ||
+        merged.defaultProvider === 'apple' ||
+        merged.defaultProvider === 'echo'
+          ? merged.defaultProvider
+          : 'local';
+      const normalized = { ...merged, defaultProvider: validProvider };
+      setPrefs(normalized);
+      setActiveProvider(validProvider);
+      localAdapter.setVolume(normalized.muted ? 0 : normalized.volume);
+      localAdapter.setBalance(normalized.balance);
+      localAdapter.setPlaybackRate(normalized.turntableRpm === 45 ? 1.15 : 1);
     })();
   }, [localAdapter]);
 
@@ -404,19 +411,16 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const connectExternalProvider = useCallback(
-    async (provider: 'spotify' | 'apple') => {
-      if (provider === 'spotify') {
-        const res = await spotifyAdapter.connect();
+    async (provider: 'apple' | 'echo') => {
+      if (provider === 'echo') {
+        const res = await echoAdapter.connect();
         setStatusMessage(res.message.toUpperCase());
-        if (res.url) {
-          window.open(res.url, '_blank', 'noopener,noreferrer');
-        }
       } else {
         const res = await appleAdapter.connect();
         setStatusMessage(res.message.toUpperCase());
       }
     },
-    [appleAdapter, spotifyAdapter],
+    [appleAdapter, echoAdapter],
   );
 
   const seekTo = useCallback(

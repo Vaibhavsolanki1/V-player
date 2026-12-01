@@ -1,4 +1,4 @@
-export type MusicProviderId = 'local' | 'spotify' | 'apple';
+export type MusicProviderId = 'local' | 'apple' | 'echo';
 
 export interface Track {
   id: string;

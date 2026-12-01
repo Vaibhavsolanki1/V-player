@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useMusicLibrary } from '../../hooks/useMusicLibrary';
 import { usePlayback } from '../../hooks/usePlayback';
-import { supportsExternalMedia } from '../../mobile/externalMedia';
 import { apiClient } from '../../services/api';
 import { DEFAULT_PREFERENCES } from '../../services/storage';
 import '../Library/LibraryPanel.css';
@@ -88,20 +87,6 @@ export const SettingsPanel: React.FC = () => {
           </div>
         </div>
 
-        <div className="group-card">
-          <div className="track-row-main" style={{ cursor: 'default' }}>
-            <span className="track-row-title">External Now Playing</span>
-            <span className="track-row-sub">
-              {supportsExternalMedia()
-                ? 'Android system media sessions · enable access from the Player panel'
-                : 'System-wide external playback detection is available on Android only'}
-            </span>
-          </div>
-          <span className="mini-btn">
-            {supportsExternalMedia() ? 'ANDROID' : 'UNAVAILABLE'}
-          </span>
-        </div>
-
         {/* Connected Accounts */}
         <div className="group-card">
           <div className="track-row-main" style={{ cursor: 'default' }}>
@@ -109,20 +94,6 @@ export const SettingsPanel: React.FC = () => {
             <span className="track-row-sub">{providerStatuses.local.message}</span>
           </div>
           <span className="mini-btn is-active">READY</span>
-        </div>
-
-        <div className="group-card">
-          <div className="track-row-main" style={{ cursor: 'default' }}>
-            <span className="track-row-title">Spotify Account</span>
-            <span className="track-row-sub">{providerStatuses.spotify.message}</span>
-          </div>
-          <button
-            type="button"
-            className="retro-btn"
-            onClick={() => void connectExternalProvider('spotify')}
-          >
-            Connect
-          </button>
         </div>
 
         <div className="group-card">
@@ -139,11 +110,25 @@ export const SettingsPanel: React.FC = () => {
           </button>
         </div>
 
+        <div className="group-card">
+          <div className="track-row-main" style={{ cursor: 'default' }}>
+            <span className="track-row-title">Echo Music</span>
+            <span className="track-row-sub">{providerStatuses.echo.message}</span>
+          </div>
+          <button
+            type="button"
+            className="retro-btn"
+            onClick={() => void connectExternalProvider('echo')}
+          >
+            Setup
+          </button>
+        </div>
+
         {/* Default Provider */}
         <div className="group-card">
           <span className="track-row-title">Default Source</span>
           <div style={{ display: 'flex', gap: 4 }}>
-            {(['local', 'spotify', 'apple'] as const).map((p) => (
+            {(['local', 'apple', 'echo'] as const).map((p) => (
               <button
                 key={p}
                 type="button"

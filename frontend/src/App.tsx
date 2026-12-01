@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { LibraryPanel } from './components/Library/LibraryPanel';
-import { ExternalNowPlaying } from './components/ExternalNowPlaying/ExternalNowPlaying';
 import { MusicControls } from './components/MusicControls/MusicControls';
 import { MusicInfo } from './components/MusicInfo/MusicInfo';
 import { QueuePanel } from './components/Queue/QueuePanel';
@@ -13,6 +13,7 @@ import { PlayerProvider } from './contexts/PlayerContext';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useMusicLibrary } from './hooks/useMusicLibrary';
 import { usePlayback } from './hooks/usePlayback';
+import { setAppFullscreen } from './mobile/fullscreen';
 
 const PlayerDeck: React.FC = () => {
   useKeyboardShortcuts();
@@ -34,16 +35,24 @@ const PlayerDeck: React.FC = () => {
 
   const { importLocalFiles } = useMusicLibrary();
   const [dimMode, setDimMode] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      void document.documentElement.requestFullscreen?.().catch(() => {});
-      notify('FULLSCREEN VIEW');
-    } else {
-      void document.exitFullscreen?.().catch(() => {});
-      notify('WINDOWED VIEW');
-    }
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!Capacitor.isNativePlatform()) {
+        setIsFullscreen(Boolean(document.fullscreenElement));
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    await setAppFullscreen(next);
+    notify(next ? 'FULLSCREEN VIEW' : 'WINDOWED VIEW');
   };
 
   const handleResetOrBack = () => {
@@ -69,7 +78,7 @@ const PlayerDeck: React.FC = () => {
 
   return (
     <div
-      className={`app-viewport ${animationsEnabled ? '' : 'reduced-motion'}`}
+      className={`app-viewport ${isFullscreen ? 'is-fullscreen' : ''} ${animationsEnabled ? '' : 'reduced-motion'}`}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => void handleDrop(e)}
     >
@@ -124,9 +133,10 @@ const PlayerDeck: React.FC = () => {
             <button
               type="button"
               className="win-btn"
-              onClick={toggleFullscreen}
+              onClick={() => void toggleFullscreen()}
               title="Toggle Fullscreen"
               aria-label="Toggle Fullscreen"
+              aria-pressed={isFullscreen}
             >
               <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4">
                 <rect x="2" y="2" width="8" height="8" />
@@ -170,7 +180,6 @@ const PlayerDeck: React.FC = () => {
                   else if (delta > 55) void previousTrack();
                 }}
               >
-                <ExternalNowPlaying />
                 <MusicInfo />
                 <MusicControls />
               </div>

@@ -2,50 +2,175 @@ import { apiClient } from '../services/api';
 import type { Track } from '../types/music';
 import type { ProviderAdapter } from '../types/player';
 
+const APPLE_DEV_TOKEN_KEY = 'sideb_apple_dev_token';
+const MUSICKIT_CDN_URL = 'https://js-cdn.music.apple.com/musickit/v3/musickit.js';
+
+interface MusicKitInstance {
+  isAuthorized: boolean;
+  volume: number;
+  authorize: () => Promise<string>;
+  unauthorize: () => Promise<void>;
+  setQueue: (options: { song?: string; url?: string }) => Promise<void>;
+  play: () => Promise<void>;
+  pause: () => void;
+  stop: () => void;
+  seekToTime: (seconds: number) => Promise<void>;
+  api: {
+    music: (path: string, query?: Record<string, string>) => Promise<unknown>;
+  };
+}
+
+interface MusicKitGlobal {
+  configure: (config: {
+    developerToken: string;
+    app: { name: string; build: string };
+  }) => Promise<MusicKitInstance>;
+  getInstance: () => MusicKitInstance;
+}
+
+export function getSavedAppleDeveloperToken(): string {
+  try {
+    return (localStorage.getItem(APPLE_DEV_TOKEN_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setSavedAppleDeveloperToken(token: string): string {
+  const trimmed = token.trim();
+  try {
+    if (trimmed) {
+      localStorage.setItem(APPLE_DEV_TOKEN_KEY, trimmed);
+    } else {
+      localStorage.removeItem(APPLE_DEV_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return trimmed;
+}
+
+function getMusicKitGlobal(): MusicKitGlobal | undefined {
+  return (window as unknown as { MusicKit?: MusicKitGlobal }).MusicKit;
+}
+
+async function loadMusicKitScript(): Promise<MusicKitGlobal> {
+  const existing = getMusicKitGlobal();
+  if (existing) return existing;
+
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = MUSICKIT_CDN_URL;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Unable to load Apple MusicKit JS (check internet).'));
+    document.head.appendChild(script);
+  });
+
+  const loaded = getMusicKitGlobal();
+  if (!loaded) {
+    throw new Error('Apple MusicKit JS failed to initialize.');
+  }
+  return loaded;
+}
+
 /**
  * Apple Music provider adapter.
- * Requests short-lived developer tokens from backend and delegates playback to MusicKit.
- * Never exposes private signing keys or proxies Apple Music streams.
+ * Requests short-lived developer tokens from backend (or saved MusicKit token)
+ * and delegates authorization and playback to official MusicKit JS.
  */
 export class AppleMusicProvider implements ProviderAdapter {
   readonly id = 'apple' as const;
-  readonly displayName = 'Music';
+  readonly displayName = 'Apple Music';
+  private instance: MusicKitInstance | null = null;
 
   async isAvailable(): Promise<boolean> {
+    if (this.instance?.isAuthorized) {
+      return true;
+    }
     try {
       const connections = await apiClient.getProviderConnections();
       return connections.some((c) => c.provider === 'apple' && c.connected);
     } catch {
-      return false;
+      return Boolean(getSavedAppleDeveloperToken());
     }
   }
 
-  async connect(): Promise<{ message: string }> {
-    try {
-      const res = await apiClient.getProviderConnectUrl('apple');
-      if (!res.developerToken) {
-        return { message: 'Apple Music developer token not configured on backend.' };
+  async connect(): Promise<{ connected: boolean; message: string }> {
+    let developerToken = getSavedAppleDeveloperToken();
+
+    if (!developerToken) {
+      try {
+        const res = await apiClient.getProviderConnectUrl('apple');
+        developerToken = res.developerToken?.trim() ?? '';
+      } catch (error) {
+        const msg =
+          error instanceof Error
+            ? error.message
+            : 'Unable to reach backend for Apple Music token.';
+        return { connected: false, message: msg };
       }
-      return { message: 'Apple Music developer token ready for MusicKit authorization.' };
+    }
+
+    if (!developerToken) {
+      return {
+        connected: false,
+        message: 'Apple Music developer token not configured. Set it on backend or paste token below.',
+      };
+    }
+
+    try {
+      const mk = await loadMusicKitScript();
+      const instance = await mk.configure({
+        developerToken,
+        app: { name: 'SIDE B', build: '1.0.0' },
+      });
+      this.instance = instance;
+      await instance.authorize();
+      return {
+        connected: Boolean(instance.isAuthorized),
+        message: instance.isAuthorized
+          ? 'Apple Music authorized via MusicKit.'
+          : 'Apple Music authorization cancelled.',
+      };
     } catch (error) {
       return {
-        message: error instanceof Error ? error.message : 'Unable to authorize Apple Music.',
+        connected: false,
+        message: error instanceof Error ? error.message : 'Apple Music authorization failed.',
       };
     }
   }
 
-  async play(_track: Track): Promise<void> {
-    const connected = await this.isAvailable();
-    if (!connected) {
+  async play(track: Track): Promise<void> {
+    if (!this.instance?.isAuthorized) {
       throw new Error('Apple Music not connected. Authorize Apple Music in Settings.');
     }
-    throw new Error('MusicKit playback requires an active Apple Music subscription.');
+    if (!track.providerTrackId) {
+      throw new Error('Missing Apple Music catalog track ID.');
+    }
+    await this.instance.setQueue({ song: track.providerTrackId });
+    await this.instance.play();
   }
 
-  async pause(): Promise<void> {}
-  async resume(): Promise<void> {}
-  async stop(): Promise<void> {}
-  async seek(_seconds: number): Promise<void> {}
-  setVolume(_volume: number): void {}
-}
+  async pause(): Promise<void> {
+    this.instance?.pause();
+  }
 
+  async resume(): Promise<void> {
+    await this.instance?.play();
+  }
+
+  async stop(): Promise<void> {
+    this.instance?.stop();
+  }
+
+  async seek(seconds: number): Promise<void> {
+    await this.instance?.seekToTime(seconds);
+  }
+
+  setVolume(volume: number): void {
+    if (this.instance) {
+      this.instance.volume = Math.max(0, Math.min(1, volume));
+    }
+  }
+}

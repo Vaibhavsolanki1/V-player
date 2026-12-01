@@ -1,4 +1,41 @@
-const API_BASE = '/api/v1';
+import { Capacitor } from '@capacitor/core';
+
+const BACKEND_URL_KEY = 'sideb_backend_url';
+
+export function getBackendUrl(): string {
+  try {
+    return (localStorage.getItem(BACKEND_URL_KEY) ?? '').trim().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function setBackendUrl(url: string): string {
+  const normalized = url.trim().replace(/\/+$/, '');
+  try {
+    if (normalized) {
+      localStorage.setItem(BACKEND_URL_KEY, normalized);
+    } else {
+      localStorage.removeItem(BACKEND_URL_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+  return normalized;
+}
+
+function resolveApiBase(): string {
+  const configured = getBackendUrl();
+  if (configured) {
+    return configured.endsWith('/api/v1') ? configured : `${configured}/api/v1`;
+  }
+  if (Capacitor.isNativePlatform()) {
+    throw new ApiUnavailableError(
+      'Backend URL not configured. Set your server URL (e.g. http://192.168.1.x:3000) in Settings.',
+    );
+  }
+  return '/api/v1';
+}
 
 export class ApiUnavailableError extends Error {
   constructor(message = 'Backend server is currently unreachable') {
@@ -8,8 +45,10 @@ export class ApiUnavailableError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const apiBase = resolveApiBase();
+
   try {
-    const response = await fetch(`${API_BASE}${path}`, {
+    const response = await fetch(`${apiBase}${path}`, {
       credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
@@ -18,8 +57,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
     });
 
+    const contentType = response.headers.get('content-type') ?? '';
+    const text = await response.text();
+    const looksLikeHtml =
+      contentType.includes('text/html') || text.trimStart().startsWith('<');
+
+    if (looksLikeHtml) {
+      throw new ApiUnavailableError(
+        'No backend API at this address (received web page instead of JSON). Set Backend URL in Settings.',
+      );
+    }
+
     if (!response.ok) {
-      const text = await response.text();
       let message = text || `Request failed (${response.status})`;
       if (text) {
         try {
@@ -39,11 +88,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new Error(message);
     }
 
-    if (response.status === 204) {
+    if (response.status === 204 || !text.trim()) {
       return undefined as T;
     }
 
-    return (await response.json()) as T;
+    return JSON.parse(text) as T;
   } catch (err) {
     if (err instanceof TypeError) {
       throw new ApiUnavailableError();
@@ -63,9 +112,9 @@ export const apiClient = {
 
   getProviderConnections: () =>
     request<Array<{ provider: string; connected: boolean; accountLabel?: string }>>('/providers/connections'),
-  getProviderConnectUrl: (provider: 'spotify' | 'apple') =>
+  getProviderConnectUrl: (provider: 'apple' | 'echo') =>
     request<{ url?: string; developerToken?: string }>(`/providers/${provider}/connect`),
-  disconnectProvider: (provider: 'spotify' | 'apple') =>
+  disconnectProvider: (provider: 'apple' | 'echo') =>
     request(`/providers/${provider}/disconnect`, { method: 'DELETE' }),
 
   syncPreferences: (prefs: Record<string, unknown>) =>
@@ -73,4 +122,3 @@ export const apiClient = {
   recordPlaybackHistory: (payload: { trackId: string; provider: string; durationPlayed: number }) =>
     request('/playback/history', { method: 'POST', body: JSON.stringify(payload) }),
 };
-

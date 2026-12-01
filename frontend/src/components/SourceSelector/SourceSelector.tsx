@@ -6,8 +6,8 @@ import './SourceSelector.css';
 
 const SOURCES: Array<{ id: MusicProviderId; label: string }> = [
   { id: 'local', label: 'Local' },
-  { id: 'spotify', label: 'Spotify' },
-  { id: 'apple', label: 'Music' },
+  { id: 'apple', label: 'Apple Music' },
+  { id: 'echo', label: 'Echo Music' },
 ];
 
 const PANELS: Array<{ id: ActivePanel; label: string }> = [
@@ -30,10 +30,11 @@ export const SourceSelector: React.FC = () => {
         </svg>
       );
     }
-    if (id === 'spotify') {
+    if (id === 'echo') {
       return (
         <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm3.1 10.1a.55.55 0 01-.76.18c-2.08-1.27-4.7-1.56-7.79-.85a.55.55 0 11-.24-1.07c3.38-.77 6.27-.44 8.61.99.26.16.34.5.18.75zm.83-1.84a.68.68 0 01-.94.22c-2.38-1.46-6-1.89-8.82-1.03a.68.68 0 11-.4-1.3c3.22-.98 7.21-.5 9.94 1.18.32.19.42.61.22.93zm.07-1.92C9.15 5.65 4.46 5.5 1.74 6.32a.82.82 0 11-.47-1.57c3.13-.95 8.31-.76 11.6 1.19a.82.82 0 01-.87 1.4z" />
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+          <circle cx="8" cy="8" r="2.6" />
         </svg>
       );
     }

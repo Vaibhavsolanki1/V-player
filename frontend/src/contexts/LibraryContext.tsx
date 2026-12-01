@@ -86,7 +86,10 @@ interface LibraryContextValue {
   favoriteIds: string[];
   recentIds: string[];
   isLoading: boolean;
-  importLocalFiles: (files: FileList | File[]) => Promise<Track[]>;
+  importLocalFiles: (
+    files: FileList | File[],
+    targetProvider?: MusicProviderId,
+  ) => Promise<Track[]>;
   removeTrack: (trackId: string) => Promise<void>;
   clearImportedTracks: () => Promise<void>;
   toggleFavorite: (trackId: string) => void;
@@ -137,40 +140,44 @@ export const LibraryProvider: React.FC<{ children: React.ReactNode }> = ({ child
     };
   }, []);
 
-  const importLocalFiles = useCallback(async (files: FileList | File[]) => {
-    const fileArray = Array.from(files).filter(
-      (f) => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(f.name),
-    );
-    const created: Track[] = [];
+  const importLocalFiles = useCallback(
+    async (files: FileList | File[], targetProvider: MusicProviderId = 'local') => {
+      const fileArray = Array.from(files).filter(
+        (f) => f.type.startsWith('audio/') || /\.(mp3|wav|ogg|flac|m4a|aac)$/i.test(f.name),
+      );
+      const created: Track[] = [];
 
-    for (const file of fileArray) {
-      const [duration, tags] = await Promise.all([
-        probeAudioDuration(file),
-        extractAudioMetadata(file),
-      ]);
-      const parsed = parseFilenameToMeta(file.name);
-      const id = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const localFileKey = `blob-${id}`;
-      const newTrack: Track = {
-        id,
-        provider: 'local',
-        title: tags.title || parsed.title,
-        artist: tags.artist || parsed.artist,
-        album: tags.album || 'Local Library',
-        duration,
-        artworkUrl: tags.artworkUrl || DEFAULT_RETRO_ARTWORK,
-        localFileKey,
-        addedAt: Date.now(),
-      };
-      await saveStoredTrack(newTrack, file);
-      created.push(newTrack);
-    }
+      for (const file of fileArray) {
+        const [duration, tags] = await Promise.all([
+          probeAudioDuration(file),
+          extractAudioMetadata(file),
+        ]);
+        const parsed = parseFilenameToMeta(file.name);
+        const id = `${targetProvider}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const localFileKey = `blob-${id}`;
+        const newTrack: Track = {
+          id,
+          provider: targetProvider,
+          title: tags.title || parsed.title,
+          artist: tags.artist || parsed.artist,
+          album:
+            tags.album || (targetProvider === 'echo' ? 'Echo Music' : 'Local Library'),
+          duration,
+          artworkUrl: tags.artworkUrl || DEFAULT_RETRO_ARTWORK,
+          localFileKey,
+          addedAt: Date.now(),
+        };
+        await saveStoredTrack(newTrack, file);
+        created.push(newTrack);
+      }
 
-    if (created.length > 0) {
-      setTracks((prev) => [...prev, ...created]);
-    }
-    return created;
-  }, []);
+      if (created.length > 0) {
+        setTracks((prev) => [...prev, ...created]);
+      }
+      return created;
+    },
+    [],
+  );
 
   const removeTrack = useCallback(async (trackId: string) => {
     if (trackId === DEMO_TRACK.id) return;
