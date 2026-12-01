@@ -106,7 +106,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   >({
     local: { provider: 'local', connected: true, message: 'Offline device storage ready' },
     apple: { provider: 'apple', connected: false, message: 'Not connected (MusicKit required)' },
-    echo: { provider: 'echo', connected: false, message: 'Import Echo Music tracks via Local Library' },
+    echo: { provider: 'echo', connected: true, message: 'Ready — import Echo Music audio files in Settings or Library' },
   });
 
   const currentTrackRef = useRef<Track | null>(currentTrack);
@@ -178,12 +178,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [prefs.volume, prefs.muted, activeProvider, adapters]);
 
   useEffect(() => {
-    localAdapter.setPlaybackRate(prefs.turntableRpm === 45 ? 1.15 : 1);
-  }, [prefs.turntableRpm, localAdapter]);
+    const rate = prefs.turntableRpm === 45 ? 1.15 : 1;
+    localAdapter.setPlaybackRate(rate);
+    echoAdapter.setPlaybackRate(rate);
+  }, [prefs.turntableRpm, localAdapter, echoAdapter]);
 
   useEffect(() => {
     localAdapter.setBalance(prefs.balance);
-  }, [prefs.balance, localAdapter]);
+    echoAdapter.setBalance(prefs.balance);
+  }, [prefs.balance, localAdapter, echoAdapter]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', prefs.theme);
@@ -328,7 +331,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       onInterruption: (event) => {
         if (event === 'route-changed') {
           setStatusMessage('AUDIO OUTPUT CHANGED');
-        } else if (event === 'ended' && activeProviderRef.current === 'local') {
+        } else if (
+          event === 'ended' &&
+          (activeProviderRef.current === 'local' || activeProviderRef.current === 'echo')
+        ) {
           const snap = audioEngine.getPlaybackSnapshot();
           if (snap.hasSource) {
             setPosition(snap.position);
@@ -414,9 +420,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (provider: 'apple' | 'echo') => {
       if (provider === 'echo') {
         const res = await echoAdapter.connect();
+        setProviderStatuses((prev) => ({
+          ...prev,
+          echo: {
+            provider: 'echo',
+            connected: res.connected,
+            message: res.message,
+          },
+        }));
         setStatusMessage(res.message.toUpperCase());
       } else {
         const res = await appleAdapter.connect();
+        setProviderStatuses((prev) => ({
+          ...prev,
+          apple: {
+            provider: 'apple',
+            connected: res.connected,
+            message: res.message,
+          },
+        }));
         setStatusMessage(res.message.toUpperCase());
       }
     },

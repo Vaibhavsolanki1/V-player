@@ -1,7 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useMusicLibrary } from '../../hooks/useMusicLibrary';
 import { usePlayback } from '../../hooks/usePlayback';
-import { apiClient } from '../../services/api';
+import {
+  getSavedAppleDeveloperToken,
+  setSavedAppleDeveloperToken,
+} from '../../providers/AppleMusicProvider';
+import { apiClient, getBackendUrl, setBackendUrl } from '../../services/api';
 import { DEFAULT_PREFERENCES } from '../../services/storage';
 import '../Library/LibraryPanel.css';
 
@@ -26,11 +30,14 @@ export const SettingsPanel: React.FC = () => {
     notify,
   } = usePlayback();
 
-  const { tracks, clearImportedTracks } = useMusicLibrary();
+  const { tracks, importLocalFiles, clearImportedTracks } = useMusicLibrary();
   const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>(
     'checking',
   );
   const [backendMessage, setBackendMessage] = useState('Checking backend API...');
+  const [backendUrlInput, setBackendUrlInput] = useState(() => getBackendUrl());
+  const [appleTokenInput, setAppleTokenInput] = useState(() => getSavedAppleDeveloperToken());
+  const echoFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const checkBackend = useCallback(async () => {
     setBackendStatus('checking');
@@ -63,26 +70,49 @@ export const SettingsPanel: React.FC = () => {
       </div>
 
       <div className="panel-scroll">
-        <div className="group-card">
-          <div className="track-row-main" style={{ cursor: 'default' }}>
-            <span className="track-row-title">Backend API</span>
-            <span className="track-row-sub">{backendMessage}</span>
+        <div className="group-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div className="track-row-main" style={{ cursor: 'default' }}>
+              <span className="track-row-title">Backend API</span>
+              <span className="track-row-sub">{backendMessage}</span>
+            </div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span className={`mini-btn ${backendStatus === 'connected' ? 'is-active' : ''}`}>
+                {backendStatus === 'checking'
+                  ? 'CHECKING'
+                  : backendStatus === 'connected'
+                    ? 'ONLINE'
+                    : 'OFFLINE'}
+              </span>
+              <button
+                type="button"
+                className="retro-btn"
+                onClick={() => void checkBackend()}
+                disabled={backendStatus === 'checking'}
+              >
+                Retry
+              </button>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            <span className={`mini-btn ${backendStatus === 'connected' ? 'is-active' : ''}`}>
-              {backendStatus === 'checking'
-                ? 'CHECKING'
-                : backendStatus === 'connected'
-                  ? 'ONLINE'
-                  : 'OFFLINE'}
-            </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input
+              type="url"
+              className="retro-input"
+              placeholder="Backend URL (e.g. http://192.168.1.5:3000)"
+              value={backendUrlInput}
+              onChange={(e) => setBackendUrlInput(e.target.value)}
+            />
             <button
               type="button"
-              className="retro-btn"
-              onClick={() => void checkBackend()}
-              disabled={backendStatus === 'checking'}
+              className="retro-btn is-primary"
+              onClick={() => {
+                const saved = setBackendUrl(backendUrlInput);
+                setBackendUrlInput(saved);
+                void checkBackend();
+                notify(saved ? `BACKEND SET: ${saved}` : 'BACKEND URL CLEARED');
+              }}
             >
-              Retry
+              Connect
             </button>
           </div>
         </div>
@@ -96,32 +126,76 @@ export const SettingsPanel: React.FC = () => {
           <span className="mini-btn is-active">READY</span>
         </div>
 
-        <div className="group-card">
-          <div className="track-row-main" style={{ cursor: 'default' }}>
-            <span className="track-row-title">Apple Music (MusicKit)</span>
-            <span className="track-row-sub">{providerStatuses.apple.message}</span>
+        <div className="group-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div className="track-row-main" style={{ cursor: 'default' }}>
+              <span className="track-row-title">Apple Music (MusicKit)</span>
+              <span className="track-row-sub">{providerStatuses.apple.message}</span>
+            </div>
+            <button
+              type="button"
+              className="retro-btn is-primary"
+              onClick={() => {
+                setSavedAppleDeveloperToken(appleTokenInput);
+                void connectExternalProvider('apple');
+              }}
+            >
+              Authorize
+            </button>
           </div>
-          <button
-            type="button"
-            className="retro-btn"
-            onClick={() => void connectExternalProvider('apple')}
-          >
-            Authorize
-          </button>
+          <input
+            type="password"
+            className="retro-input"
+            placeholder="Optional Apple MusicKit Developer Token (if backend unset)"
+            value={appleTokenInput}
+            onChange={(e) => setAppleTokenInput(e.target.value)}
+          />
         </div>
 
         <div className="group-card">
           <div className="track-row-main" style={{ cursor: 'default' }}>
-            <span className="track-row-title">Echo Music</span>
+            <span className="track-row-title">
+              Echo Music ({tracks.filter((t) => t.provider === 'echo').length} tracks)
+            </span>
             <span className="track-row-sub">{providerStatuses.echo.message}</span>
           </div>
-          <button
-            type="button"
-            className="retro-btn"
-            onClick={() => void connectExternalProvider('echo')}
-          >
-            Setup
-          </button>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input
+              ref={echoFileInputRef}
+              type="file"
+              accept="audio/*,.mp3,.wav,.ogg,.flac,.m4a,.aac"
+              multiple
+              hidden
+              onChange={(e) => {
+                const files = e.target.files;
+                if (!files || files.length === 0) return;
+                void (async () => {
+                  const added = await importLocalFiles(files, 'echo');
+                  await selectProvider('echo');
+                  notify(
+                    added.length > 0
+                      ? `ECHO MUSIC READY: ${added.length} TRACK${added.length > 1 ? 'S' : ''}`
+                      : 'NO SUPPORTED AUDIO FILES FOUND',
+                  );
+                })();
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              className="retro-btn is-primary"
+              onClick={() => echoFileInputRef.current?.click()}
+            >
+              Import Tracks
+            </button>
+            <button
+              type="button"
+              className="retro-btn"
+              onClick={() => void connectExternalProvider('echo')}
+            >
+              Setup
+            </button>
+          </div>
         </div>
 
         {/* Default Provider */}

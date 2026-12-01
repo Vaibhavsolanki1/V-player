@@ -107,10 +107,11 @@ export const LibraryPanel: React.FC = () => {
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    const added = await importLocalFiles(files);
+    const targetProvider = activeProvider === 'echo' ? 'echo' : 'local';
+    const added = await importLocalFiles(files, targetProvider);
     notify(
       added.length > 0
-        ? `IMPORTED ${added.length} LOCAL TRACK${added.length > 1 ? 'S' : ''}`
+        ? `IMPORTED ${added.length} ${targetProvider.toUpperCase()} TRACK${added.length > 1 ? 'S' : ''}`
         : 'NO SUPPORTED AUDIO FILES FOUND',
     );
     e.target.value = '';
