@@ -39,6 +39,7 @@ import {
   ThemeVariant,
   TurntableRpm,
   UserPreferences,
+  VinylBgMode,
 } from '../types/player';
 import { useLibraryContext } from './LibraryContext';
 
@@ -61,6 +62,9 @@ interface PlayerContextValue {
   crtScanlines: boolean;
   screensaverIdleSeconds: ScreensaverIdleSeconds;
   screensaverKeepAwake: boolean;
+  vinylBgMode: VinylBgMode;
+  vinylBgBlur: number;
+  vinylCustomBgUrl: string | null;
   eqBars: number[];
   spectrumBars: number[];
   activePanel: ActivePanel;
@@ -85,6 +89,9 @@ interface PlayerContextValue {
   setCrtScanlines: (enabled: boolean) => void;
   setScreensaverIdleSeconds: (seconds: ScreensaverIdleSeconds) => void;
   setScreensaverKeepAwake: (enabled: boolean) => void;
+  setVinylBgMode: (mode: VinylBgMode) => void;
+  setVinylBgBlur: (blur: number) => void;
+  setVinylCustomBgUrl: (url: string | null) => void;
   addToQueue: (track: Track, playNext?: boolean) => void;
   removeFromQueue: (trackId: string) => void;
   reorderQueue: (fromIndex: number, toIndex: number) => void;
@@ -146,6 +153,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const durationRef = useRef<number>(duration);
   const repeatRef = useRef<RepeatMode>(prefs.repeat);
   const shuffleRef = useRef<boolean>(prefs.shuffle);
+  const volumeRef = useRef<number>(prefs.volume);
+  const mutedRef = useRef<boolean>(prefs.muted);
   const lastUserSeekAtRef = useRef<number>(0);
 
   currentTrackRef.current = currentTrack;
@@ -156,6 +165,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   durationRef.current = duration;
   repeatRef.current = prefs.repeat;
   shuffleRef.current = prefs.shuffle;
+  volumeRef.current = prefs.volume;
+  mutedRef.current = prefs.muted;
 
   const notify = useCallback((message: string) => {
     setStatusMessage(message);
@@ -190,17 +201,40 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       )
         ? merged.screensaverIdleSeconds
         : DEFAULT_PREFERENCES.screensaverIdleSeconds;
+      const validBgModes: VinylBgMode[] = ['mario', 'album', 'custom', 'void'];
+      const validBgMode: VinylBgMode = validBgModes.includes(merged.vinylBgMode)
+        ? merged.vinylBgMode
+        : DEFAULT_PREFERENCES.vinylBgMode;
+      const validBlur =
+        typeof merged.vinylBgBlur === 'number' && Number.isFinite(merged.vinylBgBlur)
+          ? Math.max(0, Math.min(28, merged.vinylBgBlur))
+          : DEFAULT_PREFERENCES.vinylBgBlur;
       const normalized = {
         ...merged,
         defaultProvider: validProvider,
         turntableRpm: validRpm,
         screensaverIdleSeconds: validIdle,
         screensaverKeepAwake: Boolean(merged.screensaverKeepAwake),
+        vinylBgMode: validBgMode,
+        vinylBgBlur: validBlur,
+        vinylCustomBgUrl:
+          typeof merged.vinylCustomBgUrl === 'string' && merged.vinylCustomBgUrl
+            ? merged.vinylCustomBgUrl
+            : null,
       };
       setPrefs(normalized);
       setActiveProvider(validProvider);
-      localAdapter.setVolume(normalized.muted ? 0 : normalized.volume);
+      localAdapter.setVolume(
+        supportsExternalMedia()
+          ? normalized.muted
+            ? 0
+            : 1
+          : normalized.muted
+            ? 0
+            : normalized.volume,
+      );
       localAdapter.setBalance(normalized.balance);
+      echoAdapter.setBalance(normalized.balance);
       localAdapter.setPlaybackRate(1);
 
       const sysVol = await getSystemMediaVolume();
@@ -224,7 +258,13 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Keep audio volume & RPM synchronized
   useEffect(() => {
     const effectiveVolume = prefs.muted ? 0 : prefs.volume;
-    adapters[activeProvider].setVolume(effectiveVolume);
+    const adapterVolume =
+      supportsExternalMedia() && (activeProvider === 'local' || activeProvider === 'echo')
+        ? prefs.muted
+          ? 0
+          : 1
+        : effectiveVolume;
+    adapters[activeProvider].setVolume(adapterVolume);
   }, [prefs.volume, prefs.muted, activeProvider, adapters]);
 
   useEffect(() => {
@@ -248,6 +288,11 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     playbackStatus !== 'playing' &&
     (activeProvider !== 'local' || externalTrack.isPlaying),
   );
+
+  const externalLiveActiveRef = useRef<boolean>(externalLiveActive);
+  const externalTrackRef = useRef<ExternalTrack | null>(externalTrack);
+  externalLiveActiveRef.current = externalLiveActive;
+  externalTrackRef.current = externalTrack;
 
   const effectiveIsPlaying = externalLiveActive
     ? Boolean(externalTrack?.isPlaying)
@@ -348,7 +393,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!externalLiveActive || !externalTrack) return;
 
-    if (Date.now() - lastUserSeekAtRef.current > 1800) {
+    if (Date.now() - lastUserSeekAtRef.current > 2400) {
       setPosition(externalTrack.positionSeconds || 0);
     }
     if (externalTrack.durationSeconds > 0) {
@@ -426,7 +471,15 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setStatusMessage(`LOADING: ${track.title.toUpperCase()}`);
 
       try {
-        adapter.setVolume(prefs.muted ? 0 : prefs.volume);
+        const adapterVol =
+          supportsExternalMedia() && (track.provider === 'local' || track.provider === 'echo')
+            ? mutedRef.current
+              ? 0
+              : 1
+            : mutedRef.current
+              ? 0
+              : volumeRef.current;
+        adapter.setVolume(adapterVol);
         await adapter.play(track, 0);
         setPlaybackStatus('playing');
         setStatusMessage(`PLAYING: ${track.title.toUpperCase()}`);
@@ -437,17 +490,23 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setStatusMessage(msg.toUpperCase());
       }
     },
-    [adapters, prefs.muted, prefs.volume, recordRecentlyPlayed],
+    [adapters, recordRecentlyPlayed],
   );
 
   const nextTrack = useCallback(async () => {
-    if (externalLiveActive) {
+    if (externalLiveActiveRef.current) {
       try {
         await dispatchBackgroundMediaCommand({
           command: 'next',
-          track: externalTrack,
+          track: externalTrackRef.current,
           preferredProvider: activeProviderRef.current,
         });
+        window.setTimeout(() => {
+          void fetchBackgroundMediaSnapshot(activeProviderRef.current).then((snap) => {
+            setExternalAccessGranted(snap.granted);
+            setExternalTrack(snap.track);
+          });
+        }, 320);
       } catch (err) {
         setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'NEXT UNSUPPORTED');
       }
@@ -485,20 +544,26 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [adapters, playTrack]);
 
   const previousTrack = useCallback(async () => {
-    if (externalLiveActive) {
+    if (externalLiveActiveRef.current) {
       try {
         await dispatchBackgroundMediaCommand({
           command: 'previous',
-          track: externalTrack,
+          track: externalTrackRef.current,
           preferredProvider: activeProviderRef.current,
         });
+        window.setTimeout(() => {
+          void fetchBackgroundMediaSnapshot(activeProviderRef.current).then((snap) => {
+            setExternalAccessGranted(snap.granted);
+            setExternalTrack(snap.track);
+          });
+        }, 320);
       } catch (err) {
         setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'PREV UNSUPPORTED');
       }
       return;
     }
 
-    if (position > 4) {
+    if (positionRef.current > 4) {
       await adapters[activeProviderRef.current].seek(0);
       setPosition(0);
       return;
@@ -510,16 +575,22 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const idx = current ? list.findIndex((t) => t.id === current.id) : 0;
     const prevIdx = idx > 0 ? idx - 1 : list.length - 1;
     await playTrack(list[prevIdx]);
-  }, [adapters, playTrack, position]);
+  }, [adapters, playTrack]);
 
   const togglePlayPause = useCallback(async () => {
-    if (externalLiveActive) {
+    if (externalLiveActiveRef.current) {
       try {
         await dispatchBackgroundMediaCommand({
           command: 'toggle',
-          track: externalTrack,
+          track: externalTrackRef.current,
           preferredProvider: activeProviderRef.current,
         });
+        window.setTimeout(() => {
+          void fetchBackgroundMediaSnapshot(activeProviderRef.current).then((snap) => {
+            setExternalAccessGranted(snap.granted);
+            setExternalTrack(snap.track);
+          });
+        }, 250);
       } catch (err) {
         setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'TOGGLE FAILED');
       }
@@ -533,14 +604,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const adapter = adapters[track.provider];
-    if (playbackStatus === 'playing') {
+    if (playbackStatusRef.current === 'playing') {
       await adapter.pause();
       setPlaybackStatus('paused');
       setStatusMessage('PAUSED');
       return;
     }
 
-    if (playbackStatus === 'paused' && position > 0) {
+    if (playbackStatusRef.current === 'paused' && positionRef.current > 0) {
       try {
         await adapter.resume();
         setPlaybackStatus('playing');
@@ -552,7 +623,32 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     await playTrack(track);
-  }, [adapters, playbackStatus, playTrack, position]);
+  }, [adapters, playTrack]);
+
+  const seekTo = useCallback(
+    async (seconds: number) => {
+      const clamped = Math.max(0, Math.min(seconds, durationRef.current || seconds));
+      lastUserSeekAtRef.current = Date.now();
+      setPosition(clamped);
+
+      if (externalLiveActiveRef.current) {
+        try {
+          await dispatchBackgroundMediaCommand({
+            command: 'seek',
+            positionSeconds: clamped,
+            track: externalTrackRef.current,
+            preferredProvider: activeProviderRef.current,
+          });
+        } catch (err) {
+          setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'SEEK UNSUPPORTED');
+        }
+        return;
+      }
+
+      await adapters[activeProviderRef.current].seek(clamped);
+    },
+    [adapters],
+  );
 
   // Wire independent audio engine events
   useEffect(() => {
@@ -587,16 +683,20 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       onInterruption: (event) => {
         if (event === 'route-changed') {
           setStatusMessage('AUDIO OUTPUT CHANGED');
-        } else if (
-          event === 'ended' &&
-          (activeProviderRef.current === 'local' || activeProviderRef.current === 'echo')
-        ) {
-          const snap = audioEngine.getPlaybackSnapshot();
-          if (snap.hasSource) {
-            setPosition(snap.position);
-            if (snap.duration > 0) setDuration(snap.duration);
-            setPlaybackStatus(snap.isPlaying ? 'playing' : 'paused');
+        } else if (event === 'ended') {
+          if (activeProviderRef.current === 'local' || activeProviderRef.current === 'echo') {
+            const snap = audioEngine.getPlaybackSnapshot();
+            if (snap.hasSource) {
+              setPosition(snap.position);
+              if (snap.duration > 0) setDuration(snap.duration);
+              setPlaybackStatus(snap.isPlaying ? 'playing' : 'paused');
+            }
           }
+          void getSystemMediaVolume().then((sysVol) => {
+            if (sysVol) {
+              setPrefs((p) => ({ ...p, volume: sysVol.volume, muted: sysVol.muted }));
+            }
+          });
         }
       },
     });
@@ -617,16 +717,14 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       onNext: () => void nextTrack(),
       onPrevious: () => void previousTrack(),
       onSeekTo: (sec) => {
-        void adapters[activeProviderRef.current].seek(sec);
-        setPosition(sec);
+        void seekTo(sec);
       },
       onSeekBy: (delta) => {
         const nextPos = Math.max(
           0,
           Math.min(positionRef.current + delta, durationRef.current || positionRef.current + delta),
         );
-        void adapters[activeProviderRef.current].seek(nextPos);
-        setPosition(nextPos);
+        void seekTo(nextPos);
       },
     });
 
@@ -634,7 +732,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cleanupSession();
       cleanupMedia();
     };
-  }, [adapters, nextTrack, previousTrack, togglePlayPause]);
+  }, [adapters, nextTrack, previousTrack, seekTo, togglePlayPause]);
 
   // Keep lock-screen metadata, album artwork & playback position synchronized
   useEffect(() => {
@@ -710,63 +808,64 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [activeProvider, adapters],
   );
 
-  const seekTo = useCallback(
-    async (seconds: number) => {
-      const clamped = Math.max(0, Math.min(seconds, durationRef.current || seconds));
-      lastUserSeekAtRef.current = Date.now();
-      setPosition(clamped);
-
-      if (externalLiveActive) {
-        try {
-          await dispatchBackgroundMediaCommand({
-            command: 'seek',
-            positionSeconds: clamped,
-            track: externalTrack,
-            preferredProvider: activeProviderRef.current,
-          });
-        } catch (err) {
-          setStatusMessage(err instanceof Error ? err.message.toUpperCase() : 'SEEK UNSUPPORTED');
-        }
-        return;
-      }
-
-      await adapters[activeProvider].seek(clamped);
-    },
-    [activeProvider, adapters, externalLiveActive, externalTrack],
-  );
-
   const setVolume = useCallback(
     (value: number) => {
       const clamped = Math.max(0, Math.min(1, value));
       const nextMuted = clamped === 0;
       updatePrefs((p) => ({ ...p, volume: clamped, muted: nextMuted }));
+      const provider = activeProviderRef.current;
+      const adapterVol =
+        supportsExternalMedia() && (provider === 'local' || provider === 'echo')
+          ? nextMuted
+            ? 0
+            : 1
+          : nextMuted
+            ? 0
+            : clamped;
+      adapters[provider].setVolume(adapterVol);
       void setSystemMediaVolume(clamped, nextMuted);
     },
-    [updatePrefs],
+    [adapters, updatePrefs],
   );
 
   const setBalance = useCallback(
     (value: number) => {
       const clamped = Math.max(-1, Math.min(1, Math.round(value * 20) / 20));
       updatePrefs((p) => ({ ...p, balance: clamped }));
-      if (clamped === 0) {
-        setStatusMessage('BALANCE: CENTER');
-      } else if (clamped < 0) {
-        setStatusMessage(`BALANCE: L ${Math.round(Math.abs(clamped) * 100)}%`);
-      } else {
-        setStatusMessage(`BALANCE: R ${Math.round(clamped * 100)}%`);
-      }
+      localAdapter.setBalance(clamped);
+      echoAdapter.setBalance(clamped);
+      const label =
+        clamped === 0
+          ? 'CENTER'
+          : clamped < 0
+            ? `L ${Math.round(Math.abs(clamped) * 100)}%`
+            : `R ${Math.round(clamped * 100)}%`;
+      setStatusMessage(
+        externalLiveActiveRef.current
+          ? `BALANCE: ${label} (LOCAL AUDIO ONLY)`
+          : `BALANCE: ${label}`,
+      );
     },
-    [updatePrefs],
+    [echoAdapter, localAdapter, updatePrefs],
   );
 
   const toggleMute = useCallback(() => {
     updatePrefs((p) => {
       const nextMuted = !p.muted;
+      const provider = activeProviderRef.current;
+      const adapterVol =
+        supportsExternalMedia() && (provider === 'local' || provider === 'echo')
+          ? nextMuted
+            ? 0
+            : 1
+          : nextMuted
+            ? 0
+            : p.volume;
+      adapters[provider].setVolume(adapterVol);
       void setSystemMediaVolume(p.volume, nextMuted);
       return { ...p, muted: nextMuted };
     });
-  }, [updatePrefs]);
+  }, [adapters, updatePrefs]);
 
   const setTheme = useCallback(
     (theme: ThemeVariant) => {
@@ -839,6 +938,42 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [updatePrefs],
   );
 
+  const setVinylBgMode = useCallback(
+    (mode: VinylBgMode) => {
+      updatePrefs((p) => ({ ...p, vinylBgMode: mode }));
+      const label =
+        mode === 'mario'
+          ? '8-BIT RETRO'
+          : mode === 'album'
+            ? 'ALBUM ART'
+            : mode === 'custom'
+              ? 'CUSTOM PHOTO'
+              : 'PURE DARK';
+      setStatusMessage(`BACKGROUND: ${label}`);
+    },
+    [updatePrefs],
+  );
+
+  const setVinylBgBlur = useCallback(
+    (blur: number) => {
+      const clamped = Math.max(0, Math.min(28, Math.round(blur)));
+      updatePrefs((p) => ({ ...p, vinylBgBlur: clamped }));
+    },
+    [updatePrefs],
+  );
+
+  const setVinylCustomBgUrl = useCallback(
+    (url: string | null) => {
+      updatePrefs((p) => ({
+        ...p,
+        vinylCustomBgUrl: url,
+        vinylBgMode: url ? 'custom' : p.vinylBgMode === 'custom' ? 'mario' : p.vinylBgMode,
+      }));
+      setStatusMessage(url ? 'CUSTOM BACKGROUND APPLIED' : 'CUSTOM BACKGROUND REMOVED');
+    },
+    [updatePrefs],
+  );
+
   const addToQueue = useCallback((track: Track, playNext = false) => {
     setQueue((prev) => {
       const filtered = prev.filter((t) => t.id !== track.id);
@@ -895,6 +1030,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         crtScanlines: prefs.crtScanlines,
         screensaverIdleSeconds: prefs.screensaverIdleSeconds,
         screensaverKeepAwake: prefs.screensaverKeepAwake,
+        vinylBgMode: prefs.vinylBgMode,
+        vinylBgBlur: prefs.vinylBgBlur,
+        vinylCustomBgUrl: prefs.vinylCustomBgUrl,
         eqBars,
         spectrumBars,
         activePanel,
@@ -919,6 +1057,9 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCrtScanlines,
         setScreensaverIdleSeconds,
         setScreensaverKeepAwake,
+        setVinylBgMode,
+        setVinylBgBlur,
+        setVinylCustomBgUrl,
         addToQueue,
         removeFromQueue,
         reorderQueue,

@@ -5,7 +5,7 @@ import { formatDuration } from '../../services/storage';
 import './VinylPlayer.css';
 
 const EQ_ROWS = 10;
-const SECONDS_PER_ROTATION = 30;
+const SECONDS_PER_ROTATION = 40;
 
 const RPM_SPIN_DURATION: Record<number, string> = {
   16: '9s',
@@ -31,6 +31,9 @@ export const VinylPlayer: React.FC = () => {
     togglePlayPause,
     toggleRpm,
     animationsEnabled,
+    vinylBgMode,
+    vinylBgBlur,
+    vinylCustomBgUrl,
     currentTrack,
     position,
     duration,
@@ -41,8 +44,16 @@ export const VinylPlayer: React.FC = () => {
   const spinDuration = RPM_SPIN_DURATION[turntableRpm] ?? '3.8s';
   const knobAngle = RPM_KNOB_ANGLE[turntableRpm] ?? 0;
   const coverUrl = currentTrack?.artworkUrl || DEFAULT_RETRO_ARTWORK;
+  const customBgImageUrl =
+    vinylBgMode === 'album'
+      ? coverUrl
+      : vinylBgMode === 'custom' && vinylCustomBgUrl
+        ? vinylCustomBgUrl
+        : null;
+  const auraSrc =
+    vinylBgMode === 'custom' && vinylCustomBgUrl ? vinylCustomBgUrl : coverUrl;
 
-  const discRef = useRef<HTMLButtonElement | null>(null);
+  const discRef = useRef<HTMLDivElement | null>(null);
   const scrubRef = useRef<{
     active: boolean;
     moved: boolean;
@@ -56,8 +67,10 @@ export const VinylPlayer: React.FC = () => {
   } | null>(null);
   const [scrubDeg, setScrubDeg] = useState(0);
   const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubReadout, setScrubReadout] = useState<string | null>(null);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     const el = discRef.current;
     if (!el) return;
     el.setPointerCapture(e.pointerId);
@@ -79,7 +92,7 @@ export const VinylPlayer: React.FC = () => {
     };
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const state = scrubRef.current;
     const el = discRef.current;
     if (!state || !state.active || !el) return;
@@ -112,9 +125,9 @@ export const VinylPlayer: React.FC = () => {
     state.latestPos = targetPos;
 
     const sign = deltaSeconds >= 0 ? '+' : '';
-    notify(
-      `${deltaSeconds >= 0 ? 'FORWARD' : 'REWIND'} ${sign}${Math.round(deltaSeconds)}s · ${formatDuration(targetPos)}`,
-    );
+    const readoutText = `${sign}${Math.round(deltaSeconds)}s · ${formatDuration(targetPos)}`;
+    setScrubReadout(readoutText);
+    notify(`${deltaSeconds >= 0 ? 'FORWARD' : 'REWIND'} ${readoutText}`);
 
     const now = Date.now();
     if (now - state.lastSeekSentAt >= 180) {
@@ -123,7 +136,7 @@ export const VinylPlayer: React.FC = () => {
     }
   };
 
-  const finishScrub = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const finishScrub = (e: React.PointerEvent<HTMLDivElement>) => {
     const state = scrubRef.current;
     if (!state || !state.active) return;
     scrubRef.current = null;
@@ -135,6 +148,7 @@ export const VinylPlayer: React.FC = () => {
 
     setIsScrubbing(false);
     setScrubDeg(0);
+    setScrubReadout(null);
 
     if (!state.moved) {
       void togglePlayPause();
@@ -145,14 +159,26 @@ export const VinylPlayer: React.FC = () => {
 
   return (
     <section className="deck-bay vinyl-bay" aria-label="Vinyl Turntable">
-      {/* 8-Bit Mario Theme Pixel Backdrop */}
-      <svg
-        className="mario-backdrop-svg"
-        viewBox="0 0 160 120"
-        preserveAspectRatio="xMidYMid slice"
-        shapeRendering="crispEdges"
-        aria-hidden="true"
-      >
+      {/* Editable Turntable & Screen Saver Backdrop */}
+      {vinylBgMode === 'void' ? (
+        <div className="vinyl-void-backdrop" aria-hidden="true" />
+      ) : customBgImageUrl ? (
+        <img
+          src={customBgImageUrl}
+          alt=""
+          className="vinyl-custom-backdrop"
+          style={{ filter: `blur(${vinylBgBlur}px)` }}
+          aria-hidden="true"
+        />
+      ) : (
+        <svg
+          className="mario-backdrop-svg"
+          style={{ filter: `blur(${vinylBgBlur}px)` }}
+          viewBox="0 0 160 120"
+          preserveAspectRatio="xMidYMid slice"
+          shapeRendering="crispEdges"
+          aria-hidden="true"
+        >
         {/* 8-bit sky */}
         <rect width="160" height="120" fill="#2a3d72" />
         <rect width="160" height="36" fill="#233360" />
@@ -232,12 +258,27 @@ export const VinylPlayer: React.FC = () => {
             </React.Fragment>
           ))}
         </g>
-      </svg>
+        </svg>
+      )}
       <div className="mario-scrim" aria-hidden="true" />
+      <div className="screensaver-ambient-backdrop" aria-hidden="true">
+        {vinylBgMode !== 'void' && (
+          <img
+            src={auraSrc}
+            alt=""
+            className={`screensaver-aura-img ${isPlaying ? 'is-breathing' : ''}`}
+          />
+        )}
+      </div>
       <div className={`stereo-indicator ${isPlaying ? 'is-active' : ''}`}>
         <span className="stereo-triangle" aria-hidden="true" />
         <span>STEREO</span>
       </div>
+      {isScrubbing && scrubReadout && (
+        <div className="vinyl-scrub-pill" aria-live="polite">
+          {scrubReadout}
+        </div>
+      )}
 
       {/* Left 2-column pixelated audio equalizer */}
       <div className="pixel-eq" aria-hidden="true">
@@ -251,9 +292,8 @@ export const VinylPlayer: React.FC = () => {
                 return (
                   <span
                     key={rowIdx}
-                    className={`pixel-eq-cell ${lit ? 'is-lit' : ''} ${
-                      peak ? 'is-peak' : ''
-                    } ${lit && isPlaying && animationsEnabled ? 'eq-segment-active' : ''}`}
+                    className={`pixel-eq-cell ${lit ? 'is-lit' : ''} ${peak ? 'is-peak' : ''
+                      } ${lit && isPlaying && animationsEnabled ? 'eq-segment-active' : ''}`}
                   />
                 );
               })}
@@ -263,15 +303,23 @@ export const VinylPlayer: React.FC = () => {
       </div>
 
       {/* Interactive turntable platter & pixelated vinyl record */}
-      <div className="turntable-platter">
-        <button
-          ref={discRef}
-          type="button"
-          className={`vinyl-disc-btn ${isScrubbing ? 'is-scrubbing' : ''}`}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={finishScrub}
-          onPointerCancel={finishScrub}
+      <div className="turntable-motion-wrap">
+        <div className="turntable-platter">
+          <div
+            ref={discRef}
+            role="button"
+            tabIndex={0}
+            className={`vinyl-disc-btn ${isScrubbing ? 'is-scrubbing' : ''}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishScrub}
+            onPointerCancel={finishScrub}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                void togglePlayPause();
+              }
+            }}
           aria-label={
             isPlaying
               ? 'Vinyl record — tap to pause, rotate to forward or rewind'
@@ -289,78 +337,77 @@ export const VinylPlayer: React.FC = () => {
           >
             <svg
               viewBox="0 0 200 200"
-              className={`vinyl-disc-svg ${
-                animationsEnabled
-                  ? isPlaying && !isScrubbing
-                    ? 'vinyl-spinning'
-                    : 'vinyl-paused'
-                  : ''
-              }`}
+              className={`vinyl-disc-svg ${animationsEnabled
+                ? isPlaying && !isScrubbing
+                  ? 'vinyl-spinning'
+                  : 'vinyl-paused'
+                : ''
+                }`}
               style={{ animationDuration: spinDuration }}
               shapeRendering="crispEdges"
             >
-            <defs>
-              <clipPath id="vinyl-full-disc-clip">
-                <circle cx="100" cy="100" r="95" />
-              </clipPath>
-            </defs>
-            {/* Outer vinyl rim */}
-            <circle cx="100" cy="100" r="98" fill="#110f0e" />
+              <defs>
+                <clipPath id="vinyl-full-disc-clip">
+                  <circle cx="100" cy="100" r="95" />
+                </clipPath>
+              </defs>
+              {/* Outer vinyl rim */}
+              <circle cx="100" cy="100" r="98" fill="#110f0e" />
 
-            {/* Full-disc album artwork (picture-disc vinyl) */}
-            <image
-              href={coverUrl}
-              x="5"
-              y="5"
-              width="190"
-              height="190"
-              preserveAspectRatio="xMidYMid slice"
-              clipPath="url(#vinyl-full-disc-clip)"
-            />
+              {/* Full-disc album artwork (picture-disc vinyl) */}
+              <image
+                href={coverUrl}
+                x="5"
+                y="5"
+                width="190"
+                height="190"
+                preserveAspectRatio="xMidYMid slice"
+                clipPath="url(#vinyl-full-disc-clip)"
+              />
 
-            {/* Subtle vinyl tint & diagonal specular sheen over cover */}
-            <circle cx="100" cy="100" r="95" fill="rgba(14, 12, 11, 0.2)" />
-            <path
-              d="M100 100 L30 22 A95 95 0 0 1 74 8 Z"
-              fill="#ffffff"
-              opacity="0.1"
-            />
-            <path
-              d="M100 100 L170 178 A95 95 0 0 1 126 192 Z"
-              fill="#ffffff"
-              opacity="0.08"
-            />
+              {/* Subtle vinyl tint & diagonal specular sheen over cover */}
+              <circle cx="100" cy="100" r="95" fill="rgba(14, 12, 11, 0.2)" />
+              <path
+                d="M100 100 L30 22 A95 95 0 0 1 74 8 Z"
+                fill="#ffffff"
+                opacity="0.1"
+              />
+              <path
+                d="M100 100 L170 178 A95 95 0 0 1 126 192 Z"
+                fill="#ffffff"
+                opacity="0.08"
+              />
 
-            {/* Solid red center label */}
-            <circle
-              cx="100"
-              cy="100"
-              r="28"
-              fill="var(--vinyl-label)"
-              stroke="var(--vinyl-label-ring)"
-              strokeWidth="2.5"
-            />
-            <circle
-              cx="100"
-              cy="100"
-              r="20"
-              fill="none"
-              stroke="var(--vinyl-label-trim)"
-              strokeWidth="1"
-              opacity="0.55"
-            />
-            <rect x="89" y="81" width="22" height="2.5" fill="var(--vinyl-label-mark)" opacity="0.7" />
-            <rect x="91" y="117" width="18" height="2" fill="var(--vinyl-label-ring)" opacity="0.85" />
+              {/* Solid red center label */}
+              <circle
+                cx="100"
+                cy="100"
+                r="28"
+                fill="var(--vinyl-label)"
+                stroke="var(--vinyl-label-ring)"
+                strokeWidth="2.5"
+              />
+              <circle
+                cx="100"
+                cy="100"
+                r="20"
+                fill="none"
+                stroke="var(--vinyl-label-trim)"
+                strokeWidth="1"
+                opacity="0.55"
+              />
+              <rect x="89" y="81" width="22" height="2.5" fill="var(--vinyl-label-mark)" opacity="0.7" />
+              <rect x="91" y="117" width="18" height="2" fill="var(--vinyl-label-ring)" opacity="0.85" />
 
-            {/* Metallic center spindle */}
-            <circle cx="100" cy="100" r="6.5" fill="#181512" />
-            <circle cx="100" cy="100" r="4" fill="#cfc1ae" />
-            <circle cx="99" cy="99" r="1.5" fill="#ffffff" opacity="0.75" />
-          </svg>
+              {/* Metallic center spindle */}
+              <circle cx="100" cy="100" r="6.5" fill="#181512" />
+              <circle cx="100" cy="100" r="4" fill="#cfc1ae" />
+              <circle cx="99" cy="99" r="1.5" fill="#ffffff" opacity="0.75" />
+            </svg>
           </div>
-        </button>
+          </div>
 
-        {/* Tonearm pivot turret */}
+          {/* Tonearm pivot turret */}
         <svg viewBox="0 0 48 48" className="tonearm-pivot" aria-hidden="true">
           <circle cx="24" cy="24" r="20" fill="#171412" stroke="#362f29" strokeWidth="2" />
           <circle cx="24" cy="24" r="13" fill="#4f453c" stroke="#0c0a09" strokeWidth="2" />
@@ -396,6 +443,7 @@ export const VinylPlayer: React.FC = () => {
             {/* Stylus needle accent */}
             <rect x="-27" y="149" width="4" height="4" fill="var(--accent-red-bright)" />
           </svg>
+        </div>
         </div>
       </div>
 

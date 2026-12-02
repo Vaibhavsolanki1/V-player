@@ -75,8 +75,9 @@
 
 .panel-nav-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 5px 6px;
   background: var(--bay-deep);
   border: 1px solid var(--border-mid);
@@ -85,17 +86,31 @@
 }
 
 .panel-nav-pill {
-  flex: 1;
-  padding: 5px 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 6px;
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
+  font-size: 10px;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   background: transparent;
   border: 1px solid transparent;
   border-radius: 3px;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+@media (orientation: portrait) {
+  .source-tab-btn {
+    gap: 4px;
+    padding: 5px 6px;
+    font-size: 9px;
+  }
+
+  .source-more-btn {
+    width: 30px;
+    height: 28px;
+  }
 }
 
 .panel-nav-pill:hover {

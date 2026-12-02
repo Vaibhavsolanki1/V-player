@@ -89,10 +89,13 @@ class AudioEngine {
   private callbacks: AudioCallbacks | null = null;
   private audioCtx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
-  private pannerNode: StereoPannerNode | null = null;
+  private gainNode: GainNode | null = null;
+  private leftGainNode: GainNode | null = null;
+  private rightGainNode: GainNode | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private eqTimer: number | null = null;
   private pendingBalance = 0;
+  private pendingVolume = 0.78;
 
   constructor() {
     this.audio = new Audio();
@@ -141,18 +144,54 @@ class AudioEngine {
       this.analyser.fftSize = 64;
       this.sourceNode = this.audioCtx.createMediaElementSource(this.audio);
 
-      if (typeof this.audioCtx.createStereoPanner === 'function') {
-        this.pannerNode = this.audioCtx.createStereoPanner();
-        this.pannerNode.pan.value = this.pendingBalance;
-        this.sourceNode.connect(this.pannerNode);
-        this.pannerNode.connect(this.analyser);
+      this.gainNode = this.audioCtx.createGain();
+      this.gainNode.gain.value = this.pendingVolume;
+      this.gainNode.channelCount = 2;
+      this.gainNode.channelCountMode = 'explicit';
+      this.gainNode.channelInterpretation = 'speakers';
+
+      if (
+        typeof this.audioCtx.createChannelSplitter === 'function' &&
+        typeof this.audioCtx.createChannelMerger === 'function'
+      ) {
+        const splitter = this.audioCtx.createChannelSplitter(2);
+        const merger = this.audioCtx.createChannelMerger(2);
+        this.leftGainNode = this.audioCtx.createGain();
+        this.rightGainNode = this.audioCtx.createGain();
+        this.applyStereoBalance(this.pendingBalance);
+
+        this.sourceNode.connect(this.gainNode);
+        this.gainNode.connect(splitter);
+        splitter.connect(this.leftGainNode, 0);
+        splitter.connect(this.rightGainNode, 1);
+        this.leftGainNode.connect(merger, 0, 0);
+        this.rightGainNode.connect(merger, 0, 1);
+        merger.connect(this.analyser);
       } else {
-        this.sourceNode.connect(this.analyser);
+        this.sourceNode.connect(this.gainNode);
+        this.gainNode.connect(this.analyser);
       }
 
       this.analyser.connect(this.audioCtx.destination);
+      // When Web Audio routes audio through GainNode, keep HTMLAudioElement at full level
+      // so mobile WebViews do not double-attenuate or ignore element volume.
+      this.audio.volume = 1;
     } catch {
-      // Fallback safely if Web Audio API routing is restricted
+      this.gainNode = null;
+      this.leftGainNode = null;
+      this.rightGainNode = null;
+      this.audio.volume = this.pendingVolume;
+    }
+  }
+
+  private applyStereoBalance(balance: number): void {
+    const leftGain = balance > 0 ? Math.max(0, 1 - balance) : 1;
+    const rightGain = balance < 0 ? Math.max(0, 1 + balance) : 1;
+    if (this.leftGainNode) {
+      this.leftGainNode.gain.value = leftGain;
+    }
+    if (this.rightGainNode) {
+      this.rightGainNode.gain.value = rightGain;
     }
   }
 
@@ -259,15 +298,20 @@ class AudioEngine {
   }
 
   setVolume(volume: number): void {
-    this.audio.volume = Math.max(0, Math.min(1, volume));
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.pendingVolume = clamped;
+    if (this.gainNode) {
+      this.gainNode.gain.value = clamped;
+      this.audio.volume = 1;
+    } else {
+      this.audio.volume = clamped;
+    }
   }
 
   setBalance(balance: number): void {
     const clamped = Math.max(-1, Math.min(1, balance));
     this.pendingBalance = clamped;
-    if (this.pannerNode) {
-      this.pannerNode.pan.value = clamped;
-    }
+    this.applyStereoBalance(clamped);
   }
 
   setPlaybackRate(rate: number): void {

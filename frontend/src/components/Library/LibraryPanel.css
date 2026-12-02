@@ -116,6 +116,18 @@
   background: rgba(168, 50, 43, 0.14);
 }
 
+.track-row-thumb {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  border: 1px solid var(--border-mid);
+  background: var(--bay-deep);
+  object-fit: cover;
+  image-rendering: pixelated;
+  cursor: pointer;
+}
+
 .track-row-main {
   flex: 1;
   min-width: 0;
@@ -197,6 +209,7 @@
   border: 1px solid var(--border-mid);
   border-radius: 4px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;

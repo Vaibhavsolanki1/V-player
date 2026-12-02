@@ -16,7 +16,7 @@ import {
   hasConfiguredBackend,
   setBackendUrl,
 } from '../../services/api';
-import { DEFAULT_PREFERENCES } from '../../services/storage';
+import { DEFAULT_PREFERENCES, processBackgroundImageFile } from '../../services/storage';
 import '../Library/LibraryPanel.css';
 
 export const SettingsPanel: React.FC = () => {
@@ -37,6 +37,12 @@ export const SettingsPanel: React.FC = () => {
     setScreensaverIdleSeconds,
     screensaverKeepAwake,
     setScreensaverKeepAwake,
+    vinylBgMode,
+    setVinylBgMode,
+    vinylBgBlur,
+    setVinylBgBlur,
+    vinylCustomBgUrl,
+    setVinylCustomBgUrl,
     volume,
     setVolume,
     balance,
@@ -59,6 +65,7 @@ export const SettingsPanel: React.FC = () => {
   const [backendUrlInput, setBackendUrlInput] = useState(() => getBackendUrl());
   const [appleTokenInput, setAppleTokenInput] = useState(() => getSavedAppleDeveloperToken());
   const echoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const checkBackend = useCallback(async () => {
     if (!hasConfiguredBackend()) {
@@ -386,6 +393,106 @@ export const SettingsPanel: React.FC = () => {
           </button>
         </div>
 
+        {/* Editable Turntable & Screen Saver Background */}
+        <div className="group-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div className="track-row-main" style={{ cursor: 'default' }}>
+              <span className="track-row-title">Turntable & Screen Saver Background</span>
+              <span className="track-row-sub">
+                Choose preset style or upload your own photo
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              {(
+                [
+                  { id: 'mario', label: '8-BIT' },
+                  { id: 'album', label: 'ALBUM' },
+                  { id: 'custom', label: 'PHOTO' },
+                  { id: 'void', label: 'DARK' },
+                ] as const
+              ).map((bg) => (
+                <button
+                  key={bg.id}
+                  type="button"
+                  className={`mini-btn ${vinylBgMode === bg.id ? 'is-active' : ''}`}
+                  onClick={() => {
+                    if (bg.id === 'custom' && !vinylCustomBgUrl) {
+                      bgFileInputRef.current?.click();
+                      return;
+                    }
+                    setVinylBgMode(bg.id);
+                  }}
+                >
+                  {bg.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input
+                ref={bgFileInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  void (async () => {
+                    try {
+                      const dataUrl = await processBackgroundImageFile(file);
+                      setVinylCustomBgUrl(dataUrl);
+                    } catch {
+                      notify('UNABLE TO LOAD BACKGROUND IMAGE');
+                    }
+                  })();
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                className="retro-btn"
+                onClick={() => bgFileInputRef.current?.click()}
+              >
+                {vinylCustomBgUrl ? 'Change Photo' : 'Choose Photo'}
+              </button>
+              {vinylCustomBgUrl && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => setVinylCustomBgUrl(null)}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span className="track-row-sub">Blur ({vinylBgBlur}px)</span>
+              <input
+                type="range"
+                min={0}
+                max={28}
+                step={1}
+                value={vinylBgBlur}
+                onChange={(e) => setVinylBgBlur(Number(e.target.value))}
+                style={{ width: 'clamp(70px, 20vw, 95px)', touchAction: 'none' }}
+              />
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  setVinylBgBlur(DEFAULT_PREFERENCES.vinylBgBlur);
+                  notify(`BACKGROUND BLUR RESET: ${DEFAULT_PREFERENCES.vinylBgBlur}PX`);
+                }}
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
+
         <div className="group-card">
           <span className="track-row-title">Master Volume ({Math.round(volume * 100)}%)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -396,7 +503,7 @@ export const SettingsPanel: React.FC = () => {
               step={0.05}
               value={volume}
               onChange={(e) => setVolume(Number(e.target.value))}
-              style={{ width: 95 }}
+              style={{ width: 'clamp(72px, 22vw, 105px)', touchAction: 'none' }}
             />
             <button
               type="button"
@@ -429,7 +536,7 @@ export const SettingsPanel: React.FC = () => {
               step={0.05}
               value={balance}
               onChange={(e) => setBalance(Number(e.target.value))}
-              style={{ width: 95 }}
+              style={{ width: 'clamp(72px, 22vw, 105px)', touchAction: 'none' }}
             />
             <button type="button" className="mini-btn" onClick={() => setBalance(0)}>
               Reset

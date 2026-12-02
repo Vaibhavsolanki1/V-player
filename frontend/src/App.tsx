@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { LibraryPanel } from './components/Library/LibraryPanel';
 import { MusicControls } from './components/MusicControls/MusicControls';
@@ -42,23 +42,81 @@ const PlayerDeck: React.FC = () => {
   const { importLocalFiles } = useMusicLibrary();
   const [dimMode, setDimMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isScreensaver, setIsScreensaver] = useState(false);
+  const [screensaverPhase, setScreensaverPhase] = useState<'idle' | 'active' | 'exiting'>('idle');
   const screensaverEnteredAtRef = useRef<number>(0);
-  const touchStartX = useRef<number | null>(null);
+  const screensaverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const screensaverFirstRectRef = useRef<DOMRect | null>(null);
+  const screensaverTouchRef = useRef<{ x: number; y: number } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isScreensaver = screensaverPhase === 'active' || screensaverPhase === 'exiting';
+  const keepAwakeForPhase = isScreensaver;
+
+  const clearScreensaverTimer = useCallback(() => {
+    if (screensaverTimerRef.current) {
+      clearTimeout(screensaverTimerRef.current);
+      screensaverTimerRef.current = null;
+    }
+  }, []);
 
   const enterScreensaver = useCallback(() => {
+    clearScreensaverTimer();
+    const platterEl = document.querySelector<HTMLElement>('.turntable-platter');
+    screensaverFirstRectRef.current = platterEl ? platterEl.getBoundingClientRect() : null;
     screensaverEnteredAtRef.current = Date.now();
-    setIsScreensaver(true);
-  }, []);
+    setScreensaverPhase('active');
+  }, [clearScreensaverTimer]);
+
+  const finishExitScreensaver = useCallback(() => {
+    clearScreensaverTimer();
+    const platterEl = document.querySelector<HTMLElement>('.turntable-platter');
+    const wrapEl = document.querySelector<HTMLElement>('.turntable-motion-wrap');
+    if (platterEl) {
+      platterEl.style.removeProperty('--ss-scale');
+    }
+    if (wrapEl) {
+      wrapEl.style.removeProperty('--ss-dx');
+      wrapEl.style.removeProperty('--ss-dy');
+    }
+    screensaverFirstRectRef.current = null;
+    setScreensaverPhase('idle');
+  }, [clearScreensaverTimer]);
 
   const exitScreensaver = useCallback(() => {
-    setIsScreensaver(false);
-  }, []);
+    clearScreensaverTimer();
+    if (!animationsEnabled) {
+      finishExitScreensaver();
+      return;
+    }
+    setScreensaverPhase('exiting');
+    screensaverTimerRef.current = setTimeout(finishExitScreensaver, 660);
+  }, [animationsEnabled, clearScreensaverTimer, finishExitScreensaver]);
+
+  useLayoutEffect(() => {
+    if (screensaverPhase !== 'active') return;
+    const platterEl = document.querySelector<HTMLElement>('.turntable-platter');
+    const wrapEl = document.querySelector<HTMLElement>('.turntable-motion-wrap');
+    const firstRect = screensaverFirstRectRef.current;
+    if (!platterEl || !wrapEl || !firstRect) return;
+
+    const lastRect = platterEl.getBoundingClientRect();
+    if (lastRect.width <= 0) return;
+
+    const dx = firstRect.left + firstRect.width / 2 - (lastRect.left + lastRect.width / 2);
+    const dy = firstRect.top + firstRect.height / 2 - (lastRect.top + lastRect.height / 2);
+    const startScale = Math.max(0.25, Math.min(1, firstRect.width / lastRect.width));
+
+    wrapEl.style.setProperty('--ss-dx', `${dx}px`);
+    wrapEl.style.setProperty('--ss-dy', `${dy}px`);
+    platterEl.style.setProperty('--ss-scale', `${startScale}`);
+  }, [screensaverPhase]);
+
+  useEffect(() => clearScreensaverTimer, [clearScreensaverTimer]);
 
   useEffect(() => {
-    void setKeepScreenAwake(isScreensaver && screensaverKeepAwake);
+    void setKeepScreenAwake(keepAwakeForPhase && screensaverKeepAwake);
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && isScreensaver && screensaverKeepAwake) {
+      if (document.visibilityState === 'visible' && keepAwakeForPhase && screensaverKeepAwake) {
         void setKeepScreenAwake(true);
       }
     };
@@ -67,10 +125,10 @@ const PlayerDeck: React.FC = () => {
       document.removeEventListener('visibilitychange', onVisibility);
       void setKeepScreenAwake(false);
     };
-  }, [isScreensaver, screensaverKeepAwake]);
+  }, [keepAwakeForPhase, screensaverKeepAwake]);
 
   useEffect(() => {
-    if (isScreensaver || screensaverIdleSeconds <= 0) return;
+    if (screensaverPhase !== 'idle' || screensaverIdleSeconds <= 0) return;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const resetTimer = () => {
@@ -94,10 +152,10 @@ const PlayerDeck: React.FC = () => {
       if (timer) clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
-  }, [enterScreensaver, isScreensaver, screensaverIdleSeconds]);
+  }, [enterScreensaver, screensaverIdleSeconds, screensaverPhase]);
 
   useEffect(() => {
-    if (!isScreensaver) return;
+    if (screensaverPhase !== 'active') return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (Date.now() - screensaverEnteredAtRef.current < 350) return;
@@ -107,7 +165,7 @@ const PlayerDeck: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [exitScreensaver, isScreensaver]);
+  }, [exitScreensaver, screensaverPhase]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -149,7 +207,12 @@ const PlayerDeck: React.FC = () => {
 
   return (
     <div
-      className={`app-viewport ${isFullscreen ? 'is-fullscreen' : ''} ${isScreensaver ? 'is-screensaver' : ''} ${animationsEnabled ? '' : 'reduced-motion'}`}
+      className={`app-viewport ${isFullscreen ? 'is-fullscreen' : ''} ${isScreensaver ? 'is-screensaver' : ''} screensaver-phase-${screensaverPhase} ${animationsEnabled ? '' : 'reduced-motion'}`}
+      onAnimationEnd={(e) => {
+        if (screensaverPhase === 'exiting' && e.animationName === 'screensaverMoveBack') {
+          finishExitScreensaver();
+        }
+      }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => void handleDrop(e)}
     >
@@ -162,14 +225,78 @@ const PlayerDeck: React.FC = () => {
           className="screensaver-overlay"
           role="button"
           tabIndex={0}
-          aria-label="Exit Screen Saver"
-          onPointerDown={() => {
-            if (Date.now() - screensaverEnteredAtRef.current >= 350) {
+          aria-label="Screen Saver — swipe to change track or tap to wake"
+          onPointerDown={(e) => {
+            screensaverTouchRef.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerCancel={() => {
+            screensaverTouchRef.current = null;
+          }}
+          onPointerUp={(e) => {
+            const start = screensaverTouchRef.current;
+            screensaverTouchRef.current = null;
+            if (screensaverPhase !== 'active' || !start) return;
+            const dx = e.clientX - start.x;
+            const dy = e.clientY - start.y;
+            if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+              if (dx < 0) void nextTrack();
+              else void previousTrack();
+              return;
+            }
+            if (
+              Math.hypot(dx, dy) < 16 &&
+              Date.now() - screensaverEnteredAtRef.current >= 350
+            ) {
               exitScreensaver();
             }
           }}
         >
           <div className="screensaver-info">
+            <div
+              className="screensaver-controls"
+              onPointerDown={(e) => e.stopPropagation()}
+              onPointerUp={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="screensaver-ctrl-btn"
+                onClick={() => void previousTrack()}
+                aria-label="Previous track"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="4" y="5" width="3" height="14" />
+                  <polygon points="20,5 9,12 20,19" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="screensaver-ctrl-btn is-play"
+                onClick={() => void togglePlayPause()}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isPlaying ? (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="5" width="4" height="14" />
+                    <rect x="14" y="5" width="4" height="14" />
+                  </svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                    <polygon points="7,4 20,12 7,20" />
+                  </svg>
+                )}
+              </button>
+              <button
+                type="button"
+                className="screensaver-ctrl-btn"
+                onClick={() => void nextTrack()}
+                aria-label="Next track"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="4,5 15,12 4,19" />
+                  <rect x="17" y="5" width="3" height="14" />
+                </svg>
+              </button>
+            </div>
             <div className="screensaver-track-title">
               {currentTrack?.title ?? 'NO TRACK LOADED'}
             </div>
@@ -178,8 +305,16 @@ const PlayerDeck: React.FC = () => {
                 ? `${currentTrack.artist}${duration > 0 ? ` · ${formatDuration(position)} / ${formatDuration(duration)}` : ''}`
                 : 'SIDE B STANDBY'}
             </div>
+            {currentTrack && duration > 0 && (
+              <div className="screensaver-progress-track" aria-hidden="true">
+                <div
+                  className="screensaver-progress-fill"
+                  style={{ width: `${Math.max(0, Math.min(100, (position / duration) * 100))}%` }}
+                />
+              </div>
+            )}
             <div className="screensaver-hint">
-              {isPlaying ? 'SPINNING' : 'PAUSED'} · TAP OR PRESS ANY KEY TO WAKE
+              {isPlaying ? 'SPINNING' : 'PAUSED'} · SWIPE TO SKIP · TAP SCREEN TO WAKE
             </div>
           </div>
         </div>
@@ -278,15 +413,29 @@ const PlayerDeck: React.FC = () => {
               <div
                 className="main-player-stage"
                 onTouchStart={(e) => {
-                  touchStartX.current = e.touches[0]?.clientX ?? null;
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest('input, button, select, textarea, a, label')) {
+                    touchStartRef.current = null;
+                    return;
+                  }
+                  const t = e.touches[0];
+                  touchStartRef.current = t ? { x: t.clientX, y: t.clientY } : null;
+                }}
+                onTouchCancel={() => {
+                  touchStartRef.current = null;
                 }}
                 onTouchEnd={(e) => {
-                  if (touchStartX.current === null) return;
-                  const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
-                  const delta = endX - touchStartX.current;
-                  touchStartX.current = null;
-                  if (delta < -55) void nextTrack();
-                  else if (delta > 55) void previousTrack();
+                  const start = touchStartRef.current;
+                  touchStartRef.current = null;
+                  if (!start) return;
+                  const t = e.changedTouches[0];
+                  if (!t) return;
+                  const dx = t.clientX - start.x;
+                  const dy = t.clientY - start.y;
+                  if (Math.abs(dx) >= 44 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+                    if (dx < 0) void nextTrack();
+                    else void previousTrack();
+                  }
                 }}
               >
                 <MusicInfo />

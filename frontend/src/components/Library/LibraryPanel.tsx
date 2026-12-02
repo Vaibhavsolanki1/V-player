@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { DEFAULT_RETRO_ARTWORK } from '../../contexts/LibraryContext';
 import { useMusicLibrary } from '../../hooks/useMusicLibrary';
 import { usePlayback } from '../../hooks/usePlayback';
 import { formatDuration } from '../../services/storage';
@@ -215,6 +216,13 @@ export const LibraryPanel: React.FC = () => {
                 const fav = isFavorite(track.id);
                 return (
                   <div key={track.id} className={`track-row ${isCurrent ? 'is-current' : ''}`}>
+                    <img
+                      className="track-row-thumb"
+                      src={track.artworkUrl || DEFAULT_RETRO_ARTWORK}
+                      alt=""
+                      loading="lazy"
+                      onClick={() => void playTrack(track, displayedTracks)}
+                    />
                     <button
                       type="button"
                       className="track-row-main"
@@ -451,6 +459,13 @@ export const LibraryPanel: React.FC = () => {
                 if (!track) return null;
                 return (
                   <div key={`${tid}-${idx}`} className="track-row">
+                    <img
+                      className="track-row-thumb"
+                      src={track.artworkUrl || DEFAULT_RETRO_ARTWORK}
+                      alt=""
+                      loading="lazy"
+                      onClick={() => void playTrack(track)}
+                    />
                     <button
                       type="button"
                       className="track-row-main"

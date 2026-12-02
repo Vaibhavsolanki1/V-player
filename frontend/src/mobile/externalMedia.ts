@@ -71,12 +71,25 @@ export async function getSystemMediaVolume(): Promise<{ volume: number; muted: b
   }
 }
 
+let volumeUpdateInFlight = false;
+let pendingVolumeUpdate: { volume: number; muted: boolean } | null = null;
+
 export async function setSystemMediaVolume(volume: number, muted: boolean): Promise<void> {
   if (!supportsExternalMedia()) return;
+  pendingVolumeUpdate = { volume, muted };
+  if (volumeUpdateInFlight) return;
+
+  volumeUpdateInFlight = true;
   try {
-    await externalMedia.setSystemVolume({ volume, muted });
+    while (pendingVolumeUpdate) {
+      const next = pendingVolumeUpdate;
+      pendingVolumeUpdate = null;
+      await externalMedia.setSystemVolume(next);
+    }
   } catch {
     // Non-fatal
+  } finally {
+    volumeUpdateInFlight = false;
   }
 }
 

@@ -22,6 +22,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   turntableRpm: 33,
   screensaverIdleSeconds: 60,
   screensaverKeepAwake: true,
+  vinylBgMode: 'mario',
+  vinylBgBlur: 5,
+  vinylCustomBgUrl: null,
 };
 
 function openDb(): Promise<IDBDatabase> {
@@ -137,6 +140,46 @@ export async function setMetaValue<T>(key: string, value: T): Promise<void> {
   } catch {
     // Ignore persistence error when storage is restricted
   }
+}
+
+export function processBackgroundImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawUrl) {
+        reject(new Error('Empty image data'));
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1280;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const width = Math.max(1, Math.round((img.width || 1) * scale));
+        const height = Math.max(1, Math.round((img.height || 1) * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch {
+          resolve(rawUrl);
+        }
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export function formatDuration(seconds: number): string {

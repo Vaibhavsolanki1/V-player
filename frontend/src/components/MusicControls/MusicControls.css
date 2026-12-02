@@ -54,6 +54,7 @@
   background: var(--track-empty);
   cursor: pointer;
   outline: none;
+  touch-action: none;
 }
 
 .progress-slider::-webkit-slider-thumb {
@@ -240,6 +241,7 @@
   border-radius: 999px;
   background: var(--track-empty);
   cursor: pointer;
+  touch-action: none;
 }
 
 .volume-slider::-webkit-slider-thumb {
@@ -296,6 +298,25 @@
   .audio-sliders-group {
     width: 100%;
     flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .volume-group,
+  .balance-group {
+    width: 100%;
+    flex: none;
+  }
+
+  .volume-slider::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+  }
+
+  .progress-slider::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
   }
 
   .quick-actions {

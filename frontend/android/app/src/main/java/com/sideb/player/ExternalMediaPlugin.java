@@ -13,6 +13,7 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.util.Base64;
@@ -47,7 +48,7 @@ public class ExternalMediaPlugin extends Plugin {
     public void load() {
         audioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         sessionManager = (MediaSessionManager) getContext()
-            .getSystemService(Context.MEDIA_SESSION_SERVICE);
+                .getSystemService(Context.MEDIA_SESSION_SERVICE);
         listenerComponent = new ComponentName(getContext(), SideBNotificationListener.class);
         sessionListener = controllers -> notifyCurrentState();
         updateSessionListener();
@@ -122,11 +123,41 @@ public class ExternalMediaPlugin extends Plugin {
         double volume = call.getDouble("volume", 0.75);
         boolean muted = Boolean.TRUE.equals(call.getBoolean("muted", false));
         int max = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
-        int target = muted ? 0 : Math.max(0, Math.min(max, (int) Math.round(volume * max)));
-        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+        int target = (muted || volume <= 0)
+            ? 0
+            : Math.max(1, Math.min(max, (int) Math.round(volume * max)));
+
+        try {
+            MediaController controller = getCurrentController(lastPreferredPackage);
+            if (controller != null && controller.getPlaybackInfo() != null
+                    && controller.getPlaybackInfo().getPlaybackType()
+                        == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
+                int remoteMax = Math.max(1, controller.getPlaybackInfo().getMaxVolume());
+                int remoteTarget = (muted || volume <= 0)
+                    ? 0
+                    : Math.max(1, Math.min(remoteMax, (int) Math.round(volume * remoteMax)));
+                controller.setVolumeTo(remoteTarget, 0);
+            } else {
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+            }
+        } catch (SecurityException error) {
+            try {
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    target == 0 ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_SAME,
+                    0
+                );
+            } catch (RuntimeException ignored) {
+                // Ignore DND / volume policy restrictions
+            }
+        } catch (RuntimeException error) {
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
+        }
+
+        int actualCurrent = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
         JSObject result = new JSObject();
-        result.put("volume", (double) target / max);
-        result.put("muted", target == 0);
+        result.put("volume", (double) actualCurrent / max);
+        result.put("muted", actualCurrent == 0);
         call.resolve(result);
     }
 
@@ -155,7 +186,7 @@ public class ExternalMediaPlugin extends Plugin {
             switch (command) {
                 case "toggle":
                     if (state != null && (state.getState() == PlaybackState.STATE_PLAYING
-                        || state.getState() == PlaybackState.STATE_BUFFERING)) {
+                            || state.getState() == PlaybackState.STATE_BUFFERING)) {
                         controls.pause();
                     } else {
                         controls.play();
@@ -209,7 +240,7 @@ public class ExternalMediaPlugin extends Plugin {
             }
 
             Intent launchIntent = getContext().getPackageManager()
-                .getLaunchIntentForPackage(packageName);
+                    .getLaunchIntentForPackage(packageName);
             if (launchIntent == null) {
                 call.reject("The selected music app is not installed on this device.");
                 return;
@@ -245,11 +276,10 @@ public class ExternalMediaPlugin extends Plugin {
             return false;
         }
         String enabledListeners = Secure.getString(
-            getContext().getContentResolver(),
-            "enabled_notification_listeners"
-        );
+                getContext().getContentResolver(),
+                "enabled_notification_listeners");
         return enabledListeners != null
-            && enabledListeners.contains(listenerComponent.flattenToString());
+                && enabledListeners.contains(listenerComponent.flattenToString());
     }
 
     private void updateSessionListener() {
@@ -268,10 +298,9 @@ public class ExternalMediaPlugin extends Plugin {
         if (!listenerRegistered) {
             try {
                 sessionManager.addOnActiveSessionsChangedListener(
-                    sessionListener,
-                    listenerComponent,
-                    mainHandler
-                );
+                        sessionListener,
+                        listenerComponent,
+                        mainHandler);
                 listenerRegistered = true;
             } catch (SecurityException ignored) {
                 listenerRegistered = false;
@@ -302,30 +331,36 @@ public class ExternalMediaPlugin extends Plugin {
         track.put("id", controller.getPackageName() + ":" + metadata.getString(MediaMetadata.METADATA_KEY_TITLE));
         track.put("packageName", controller.getPackageName());
         track.put("title", firstNonEmpty(
-            metadata.getString(MediaMetadata.METADATA_KEY_TITLE),
-            metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
-            "Unknown track"
-        ));
+                metadata.getString(MediaMetadata.METADATA_KEY_TITLE),
+                metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+                "Unknown track"));
         track.put("artist", firstNonEmpty(
-            metadata.getString(MediaMetadata.METADATA_KEY_ARTIST),
-            metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
-            "Unknown artist"
-        ));
+                metadata.getString(MediaMetadata.METADATA_KEY_ARTIST),
+                metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
+                "Unknown artist"));
         track.put("album", firstNonEmpty(
-            metadata.getString(MediaMetadata.METADATA_KEY_ALBUM),
-            "Unknown album"
-        ));
+                metadata.getString(MediaMetadata.METADATA_KEY_ALBUM),
+                "Unknown album"));
         track.put("durationSeconds", Math.max(
-            0,
-            metadata.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000.0
-        ));
-        track.put("positionSeconds", state == null ? 0 : Math.max(0, state.getPosition() / 1000.0));
+                0,
+                metadata.getLong(MediaMetadata.METADATA_KEY_DURATION) / 1000.0));
+        double posSeconds = 0;
+        if (state != null) {
+            long rawPosMs = state.getPosition();
+            if (state.getState() == PlaybackState.STATE_PLAYING && state.getLastPositionUpdateTime() > 0) {
+                long elapsedMs = Math.max(0, SystemClock.elapsedRealtime() - state.getLastPositionUpdateTime());
+                float speed = state.getPlaybackSpeed() > 0f ? state.getPlaybackSpeed() : 1.0f;
+                rawPosMs += Math.round(elapsedMs * speed);
+            }
+            posSeconds = Math.max(0, rawPosMs / 1000.0);
+        }
+        track.put("positionSeconds", posSeconds);
         track.put("isPlaying", state != null && state.getState() == PlaybackState.STATE_PLAYING);
         track.put("artworkUrl", getArtworkUrl(metadata));
         track.put("canPlay", supports(actions, PlaybackState.ACTION_PLAY)
-            || supports(actions, PlaybackState.ACTION_PLAY_PAUSE));
+                || supports(actions, PlaybackState.ACTION_PLAY_PAUSE));
         track.put("canPause", supports(actions, PlaybackState.ACTION_PAUSE)
-            || supports(actions, PlaybackState.ACTION_PLAY_PAUSE));
+                || supports(actions, PlaybackState.ACTION_PLAY_PAUSE));
         track.put("canSkipNext", supports(actions, PlaybackState.ACTION_SKIP_TO_NEXT));
         track.put("canSkipPrevious", supports(actions, PlaybackState.ACTION_SKIP_TO_PREVIOUS));
         track.put("canSeek", supports(actions, PlaybackState.ACTION_SEEK_TO));
@@ -387,11 +422,10 @@ public class ExternalMediaPlugin extends Plugin {
         }
 
         String artworkUri = firstNonEmpty(
-            metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
-            metadata.getString(MediaMetadata.METADATA_KEY_ART_URI),
-            metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
-            null
-        );
+                metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
+                metadata.getString(MediaMetadata.METADATA_KEY_ART_URI),
+                metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI),
+                null);
         if (artworkUri == null) {
             return null;
         }
@@ -416,11 +450,10 @@ public class ExternalMediaPlugin extends Plugin {
         Bitmap output = bitmap;
         if (scale < 1f) {
             output = Bitmap.createScaledBitmap(
-                bitmap,
-                Math.max(1, Math.round(width * scale)),
-                Math.max(1, Math.round(height * scale)),
-                true
-            );
+                    bitmap,
+                    Math.max(1, Math.round(width * scale)),
+                    Math.max(1, Math.round(height * scale)),
+                    true);
         }
 
         ByteArrayOutputStream stream = new ByteArrayOutputStream();
@@ -458,4 +491,3 @@ public class ExternalMediaPlugin extends Plugin {
         return fallback;
     }
 }
-

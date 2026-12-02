@@ -17,6 +17,28 @@
   opacity: 0.85;
   filter: blur(5px);
   transform: scale(1.07);
+  transition: opacity 0.4s ease;
+}
+
+.vinyl-custom-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.85;
+  transform: scale(1.09);
+  transition: opacity 0.4s ease;
+}
+
+.vinyl-void-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 48%, #161311 0%, #090807 100%);
 }
 
 .mario-scrim {
@@ -25,6 +47,7 @@
   z-index: 1;
   pointer-events: none;
   background: radial-gradient(circle at 54% 50%, rgba(10, 9, 8, 0.28) 0%, rgba(10, 9, 8, 0.56) 100%);
+  transition: opacity 0.42s ease;
 }
 
 .stereo-indicator {
@@ -62,6 +85,25 @@
 .stereo-indicator.is-active .stereo-triangle {
   border-left-color: var(--accent-beige);
   filter: drop-shadow(0 0 4px rgba(220, 208, 190, 0.45));
+}
+
+.vinyl-scrub-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 2px 9px;
+  background: rgba(12, 10, 9, 0.88);
+  border: 1px solid var(--accent-beige);
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--accent-beige);
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 
 /* Pixelated 2-column vertical equalizer */
@@ -186,7 +228,19 @@
 }
 
 /* Vinyl disc + tonearm stage */
+.turntable-motion-wrap {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
 .turntable-platter {
+  pointer-events: auto;
   position: relative;
   z-index: 2;
   height: min(94%, 360px);
@@ -216,9 +270,10 @@
 
 @media (orientation: portrait) {
   .turntable-platter {
-    height: min(92%, 340px);
-    width: min(76vw, 340px);
-    margin-left: 12px;
+    width: min(68vw, 38dvh, 310px);
+    height: auto;
+    aspect-ratio: 1 / 1;
+    margin-left: 16px;
   }
 }
 
@@ -271,21 +326,177 @@
   transition: none;
 }
 
+.screensaver-ambient-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 74px;
+  background: radial-gradient(circle at 50% 46%, rgba(12, 10, 9, 0.36) 0%, rgba(6, 5, 4, 0.86) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity;
+}
+
+.screensaver-aura-img {
+  width: min(88dvh, 96vw, 680px);
+  height: min(88dvh, 96vw, 680px);
+  border-radius: 50%;
+  object-fit: cover;
+  filter: blur(42px) saturate(1.25);
+  opacity: 0.42;
+  transform: translateZ(0) scale(1);
+}
+
+@keyframes screensaverAuraBreath {
+  0%,
+  100% {
+    opacity: 0.38;
+    transform: translateZ(0) scale(0.98);
+  }
+  50% {
+    opacity: 0.52;
+    transform: translateZ(0) scale(1.06);
+  }
+}
+
+@keyframes screensaverMoveToCenter {
+  0% {
+    transform: translate3d(var(--ss-dx, -22vw), var(--ss-dy, 0px), 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes screensaverMoveBack {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(var(--ss-dx, -22vw), var(--ss-dy, 0px), 0);
+  }
+}
+
+@keyframes screensaverEnlarge {
+  0% {
+    transform: scale(var(--ss-scale, 0.68));
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes screensaverShrink {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(var(--ss-scale, 0.68));
+  }
+}
+
 .app-viewport.is-screensaver .vinyl-bay {
-  padding-bottom: 84px;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  padding: 0 0 74px 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.app-viewport.screensaver-phase-active .screensaver-ambient-backdrop {
+  opacity: 1;
+}
+
+.app-viewport.screensaver-phase-active .screensaver-aura-img.is-breathing {
+  animation: screensaverAuraBreath 7.5s ease-in-out 0.7s infinite;
+}
+
+.app-viewport.screensaver-phase-exiting .screensaver-ambient-backdrop {
+  opacity: 0;
+  transition-duration: 0.48s;
+}
+
+.app-viewport.screensaver-phase-active .mario-backdrop-svg,
+.app-viewport.screensaver-phase-active .vinyl-custom-backdrop {
+  opacity: 0.32;
+  transition: opacity 0.6s ease;
+}
+
+.app-viewport.screensaver-phase-exiting .mario-backdrop-svg,
+.app-viewport.screensaver-phase-exiting .vinyl-custom-backdrop,
+.app-viewport.screensaver-phase-exiting .mario-scrim {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.stereo-indicator,
+.pixel-eq,
+.rpm-knob-btn,
+.bay-screw {
+  transition: opacity 0.32s ease;
 }
 
 .app-viewport.is-screensaver .stereo-indicator,
 .app-viewport.is-screensaver .pixel-eq,
 .app-viewport.is-screensaver .rpm-knob-btn,
 .app-viewport.is-screensaver .bay-screw {
-  display: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+
+.app-viewport.is-screensaver .turntable-motion-wrap {
+  will-change: transform;
 }
 
 .app-viewport.is-screensaver .turntable-platter {
   margin-left: 0;
-  height: min(68dvh, 78vw, 460px);
-  width: min(68dvh, 78vw, 460px);
+  width: min(82dvh, 90vw, 620px);
+  height: auto;
   max-width: none;
+  aspect-ratio: 1 / 1;
+  will-change: transform;
+}
+
+@media (orientation: portrait) {
+  .app-viewport.is-screensaver .turntable-platter {
+    width: min(92vw, 72dvh, 520px);
+  }
+}
+
+.app-viewport.screensaver-phase-active .turntable-motion-wrap {
+  animation: screensaverMoveToCenter 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.app-viewport.screensaver-phase-active .turntable-platter {
+  animation: screensaverEnlarge 0.68s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both;
+}
+
+.app-viewport.screensaver-phase-exiting .turntable-platter {
+  animation: screensaverShrink 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.app-viewport.screensaver-phase-exiting .turntable-motion-wrap {
+  animation: screensaverMoveBack 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.reduced-motion .turntable-motion-wrap,
+.reduced-motion .turntable-platter,
+.reduced-motion .screensaver-ambient-backdrop,
+.reduced-motion .screensaver-aura-img,
+.reduced-motion .mario-backdrop-svg,
+.reduced-motion .vinyl-custom-backdrop,
+.reduced-motion .mario-scrim {
+  animation: none !important;
+  transition: none !important;
 }
 
