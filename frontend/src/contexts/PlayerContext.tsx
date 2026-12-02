@@ -12,14 +12,18 @@ import {
   dispatchBackgroundMediaCommand,
   externalMedia,
   fetchBackgroundMediaSnapshot,
+  fetchOutputDevices,
   getExternalPackageForProvider,
   getProviderLabelForPackage,
   getSystemMediaVolume,
+  openSystemAudioOutputSwitcher,
   PKG_APPLE_MUSIC,
   PKG_ECHO_MUSIC,
+  selectAudioOutputDevice,
   setSystemMediaVolume,
   supportsBackgroundMediaSync,
   supportsExternalMedia,
+  type AudioOutputDevice,
   type ExternalMediaSnapshot,
   type ExternalTrack,
 } from '../mobile/externalMedia';
@@ -101,6 +105,10 @@ interface PlayerContextValue {
   externalAccessGranted: boolean;
   externalTrack: ExternalTrack | null;
   externalLiveActive: boolean;
+  outputDevices: AudioOutputDevice[];
+  activeOutputDeviceId: string;
+  selectOutputDevice: (deviceId: string) => Promise<void>;
+  openSystemOutputSwitcher: () => Promise<void>;
   requestExternalAccess: () => Promise<void>;
   openExternalApp: (packageName?: string) => Promise<void>;
   notify: (message: string) => void;
@@ -144,6 +152,8 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [externalAccessGranted, setExternalAccessGranted] = useState(false);
   const [externalTrack, setExternalTrack] = useState<ExternalTrack | null>(null);
+  const [outputDevices, setOutputDevices] = useState<AudioOutputDevice[]>([]);
+  const [activeOutputDeviceId, setActiveOutputDeviceId] = useState<string>('speaker');
 
   const currentTrackRef = useRef<Track | null>(currentTrack);
   const queueRef = useRef<Track[]>(queue);
@@ -156,6 +166,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const volumeRef = useRef<number>(prefs.volume);
   const mutedRef = useRef<boolean>(prefs.muted);
   const lastUserSeekAtRef = useRef<number>(0);
+  const lastUserVolumeAtRef = useRef<number>(0);
 
   currentTrackRef.current = currentTrack;
   queueRef.current = queue;
@@ -365,6 +376,17 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const snap = await fetchBackgroundMediaSnapshot(activeProviderRef.current);
         applySnapshot(snap);
+        if (supportsExternalMedia() && Date.now() - lastUserVolumeAtRef.current > 900) {
+          const sysVol = await getSystemMediaVolume();
+          if (sysVol) {
+            setPrefs((p) => {
+              if (Math.abs(p.volume - sysVol.volume) < 0.01 && p.muted === sysVol.muted) {
+                return p;
+              }
+              return { ...p, volume: sysVol.volume, muted: sysVol.muted };
+            });
+          }
+        }
       } catch {
         // Ignore transient bridge/backend errors
       }
@@ -388,6 +410,60 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (listenerHandle) void listenerHandle.remove();
     };
   }, [activeProvider]);
+
+  // Listen to live Android phone volume changes and connected audio output devices
+  useEffect(() => {
+    let mounted = true;
+    let volHandle: { remove: () => Promise<void> } | null = null;
+    let devHandle: { remove: () => Promise<void> } | null = null;
+
+    const applyDeviceSnap = (snap: { activeDeviceId: string; devices: AudioOutputDevice[] }) => {
+      if (!mounted) return;
+      setOutputDevices(snap.devices);
+      setActiveOutputDeviceId(snap.activeDeviceId);
+    };
+
+    void fetchOutputDevices().then(applyDeviceSnap);
+
+    if (supportsExternalMedia()) {
+      void externalMedia
+        .addListener('volumeChanged', (sysVol) => {
+          if (!mounted) return;
+          if (Date.now() - lastUserVolumeAtRef.current <= 450) return;
+          setPrefs((p) => {
+            if (Math.abs(p.volume - sysVol.volume) < 0.01 && p.muted === sysVol.muted) {
+              return p;
+            }
+            return { ...p, volume: sysVol.volume, muted: sysVol.muted };
+          });
+        })
+        .then((h) => {
+          if (mounted) volHandle = h;
+          else void h.remove();
+        })
+        .catch(() => { });
+
+      void externalMedia
+        .addListener('audioDevicesChanged', applyDeviceSnap)
+        .then((h) => {
+          if (mounted) devHandle = h;
+          else void h.remove();
+        })
+        .catch(() => { });
+    }
+
+    const onWebDeviceChange = () => {
+      void fetchOutputDevices().then(applyDeviceSnap);
+    };
+    navigator.mediaDevices?.addEventListener?.('devicechange', onWebDeviceChange);
+
+    return () => {
+      mounted = false;
+      if (volHandle) void volHandle.remove();
+      if (devHandle) void devHandle.remove();
+      navigator.mediaDevices?.removeEventListener?.('devicechange', onWebDeviceChange);
+    };
+  }, []);
 
   // Keep progress bar & visualiser animated while Apple/Echo external audio plays
   useEffect(() => {
@@ -812,6 +888,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     (value: number) => {
       const clamped = Math.max(0, Math.min(1, value));
       const nextMuted = clamped === 0;
+      lastUserVolumeAtRef.current = Date.now();
       updatePrefs((p) => ({ ...p, volume: clamped, muted: nextMuted }));
       const provider = activeProviderRef.current;
       const adapterVol =
@@ -850,6 +927,7 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const toggleMute = useCallback(() => {
+    lastUserVolumeAtRef.current = Date.now();
     updatePrefs((p) => {
       const nextMuted = !p.muted;
       const provider = activeProviderRef.current;
@@ -866,6 +944,25 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { ...p, muted: nextMuted };
     });
   }, [adapters, updatePrefs]);
+
+  const selectOutputDevice = useCallback(async (deviceId: string) => {
+    const snap = await selectAudioOutputDevice(deviceId);
+    setOutputDevices(snap.devices);
+    setActiveOutputDeviceId(snap.activeDeviceId);
+    const chosen = snap.devices.find((d) => d.id === deviceId);
+    if (snap.openedSystemPicker) {
+      setStatusMessage('CHOOSE AUDIO OUTPUT IN SYSTEM SHEET');
+    } else if (chosen) {
+      setStatusMessage(`OUTPUT: ${chosen.name.toUpperCase()}`);
+    }
+  }, []);
+
+  const openSystemOutputSwitcher = useCallback(async () => {
+    const opened = await openSystemAudioOutputSwitcher();
+    if (!opened) {
+      setStatusMessage('CONNECT BLUETOOTH OR HEADPHONES TO SWITCH');
+    }
+  }, []);
 
   const setTheme = useCallback(
     (theme: ThemeVariant) => {
@@ -1069,6 +1166,10 @@ export const PlayerProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         externalAccessGranted,
         externalTrack,
         externalLiveActive,
+        outputDevices,
+        activeOutputDeviceId,
+        selectOutputDevice,
+        openSystemOutputSwitcher,
         requestExternalAccess,
         openExternalApp,
         notify,

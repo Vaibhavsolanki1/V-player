@@ -318,6 +318,27 @@ class AudioEngine {
     this.audio.playbackRate = rate;
   }
 
+  async setOutputDevice(deviceId: string): Promise<boolean> {
+    const mediaEl = this.audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
+    if (typeof mediaEl.setSinkId !== 'function') {
+      return false;
+    }
+    try {
+      await mediaEl.setSinkId(deviceId === 'default' ? '' : deviceId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  getStereoBalanceGains(): { left: number; right: number; balance: number } {
+    return {
+      left: this.leftGainNode?.gain.value ?? (this.pendingBalance > 0 ? Math.max(0, 1 - this.pendingBalance) : 1),
+      right: this.rightGainNode?.gain.value ?? (this.pendingBalance < 0 ? Math.max(0, 1 + this.pendingBalance) : 1),
+      balance: this.pendingBalance,
+    };
+  }
+
   getPlaybackSnapshot(): { isPlaying: boolean; position: number; duration: number; hasSource: boolean } {
     return {
       isPlaying: !this.audio.paused && !this.audio.ended,

@@ -170,6 +170,73 @@
   transform: scale(0.95);
 }
 
+/* Multi-device output switcher strip */
+.output-device-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  background: var(--bay-deep);
+  border: 1px solid var(--border-mid);
+  border-radius: 4px;
+  min-width: 0;
+}
+
+.output-strip-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.output-strip-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  min-width: 0;
+  scrollbar-width: none;
+}
+
+.output-strip-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.output-device-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: transparent;
+  border: 1px solid var(--border-mid);
+  border-radius: 3px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.output-device-pill.is-active {
+  background: var(--accent-beige);
+  color: var(--text-inverse);
+  border-color: var(--accent-beige);
+  font-weight: 700;
+}
+
+.output-device-badge {
+  opacity: 0.78;
+}
+
+.output-device-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Volume, L/R Stereo Balance & Quick Utility Row */
 .bottom-utility-row {
   display: flex;

@@ -48,6 +48,10 @@ export const SettingsPanel: React.FC = () => {
     balance,
     setBalance,
     externalAccessGranted,
+    outputDevices,
+    activeOutputDeviceId,
+    selectOutputDevice,
+    openSystemOutputSwitcher,
     requestExternalAccess,
     openExternalApp,
     notify,
@@ -542,6 +546,45 @@ export const SettingsPanel: React.FC = () => {
               Reset
             </button>
           </div>
+        </div>
+
+        <div className="group-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div className="track-row-main" style={{ cursor: 'default' }}>
+              <span className="track-row-title">Audio Output Device</span>
+              <span className="track-row-sub">
+                {outputDevices.length > 1
+                  ? `${outputDevices.length} outputs connected · Tap device to switch`
+                  : outputDevices[0]?.name || 'Phone Speaker'}
+              </span>
+            </div>
+            {supportsExternalMedia() && (
+              <button
+                type="button"
+                className="retro-btn"
+                onClick={() => void openSystemOutputSwitcher()}
+              >
+                Switch Output
+              </button>
+            )}
+          </div>
+          {outputDevices.length > 1 && (
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+              {outputDevices.map((dev) => {
+                const isCurrent = dev.id === activeOutputDeviceId || dev.isActive;
+                return (
+                  <button
+                    key={dev.id}
+                    type="button"
+                    className={`mini-btn ${isCurrent ? 'is-active' : ''}`}
+                    onClick={() => void selectOutputDevice(dev.id)}
+                  >
+                    {dev.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Local Library Maintenance */}

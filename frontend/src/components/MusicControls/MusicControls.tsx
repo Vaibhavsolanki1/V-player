@@ -16,6 +16,9 @@ export const MusicControls: React.FC = () => {
     shuffle,
     repeat,
     spectrumBars,
+    outputDevices,
+    activeOutputDeviceId,
+    selectOutputDevice,
     togglePlayPause,
     nextTrack,
     previousTrack,
@@ -157,6 +160,39 @@ export const MusicControls: React.FC = () => {
           {repeat === 'one' && <span className="repeat-one-badge">1</span>}
         </button>
       </div>
+
+      {/* Multi-device audio output selector (only visible when >1 output connected) */}
+      {outputDevices.length > 1 && (
+        <div className="output-device-strip" role="group" aria-label="Audio output device">
+          <span className="output-strip-label">PLAY ON</span>
+          <div className="output-strip-pills">
+            {outputDevices.map((dev) => {
+              const isCurrent = dev.id === activeOutputDeviceId || dev.isActive;
+              const badge =
+                dev.type === 'bluetooth'
+                  ? 'BT'
+                  : dev.type === 'wired'
+                    ? 'AUX'
+                    : dev.type === 'usb'
+                      ? 'USB'
+                      : 'SPK';
+              return (
+                <button
+                  key={dev.id}
+                  type="button"
+                  className={`output-device-pill ${isCurrent ? 'is-active' : ''}`}
+                  onClick={() => void selectOutputDevice(dev.id)}
+                  aria-pressed={isCurrent}
+                  title={`Play audio on ${dev.name}`}
+                >
+                  <span className="output-device-badge">{badge}</span>
+                  <span className="output-device-name">{dev.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Bottom Volume, Left/Right Balance & Utility Triggers */}
       <div className="bottom-utility-row">

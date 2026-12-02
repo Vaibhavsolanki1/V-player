@@ -1,16 +1,22 @@
 package com.sideb.player;
 
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
+import android.media.MediaRouter;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -18,6 +24,7 @@ import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.util.Base64;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -29,7 +36,9 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @CapacitorPlugin(name = "ExternalMedia")
 public class ExternalMediaPlugin extends Plugin {
@@ -43,6 +52,10 @@ public class ExternalMediaPlugin extends Plugin {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean listenerRegistered;
     private String lastPreferredPackage;
+    private BroadcastReceiver volumeReceiver;
+    private AudioDeviceCallback audioDeviceCallback;
+    private MediaRouter mediaRouter;
+    private MediaRouter.SimpleCallback mediaRouterCallback;
 
     @Override
     public void load() {
@@ -52,6 +65,7 @@ public class ExternalMediaPlugin extends Plugin {
         listenerComponent = new ComponentName(getContext(), SideBNotificationListener.class);
         sessionListener = controllers -> notifyCurrentState();
         updateSessionListener();
+        registerVolumeAndDeviceListeners();
     }
 
     @Override
@@ -59,6 +73,8 @@ public class ExternalMediaPlugin extends Plugin {
         super.handleOnResume();
         updateSessionListener();
         notifyCurrentState();
+        notifyVolumeState();
+        notifyAudioDevicesState();
     }
 
     @Override
@@ -67,6 +83,7 @@ public class ExternalMediaPlugin extends Plugin {
             sessionManager.removeOnActiveSessionsChangedListener(sessionListener);
             listenerRegistered = false;
         }
+        unregisterVolumeAndDeviceListeners();
         super.handleOnDestroy();
     }
 
@@ -254,6 +271,316 @@ public class ExternalMediaPlugin extends Plugin {
         } catch (RuntimeException error) {
             call.reject("Unable to open the music app.", error);
         }
+    }
+
+    @PluginMethod
+    public void getOutputDevices(PluginCall call) {
+        call.resolve(createAudioDevicesPayload());
+    }
+
+    @PluginMethod
+    public void selectOutputDevice(PluginCall call) {
+        String deviceId = call.getString("deviceId", "");
+        boolean switched = trySelectMediaRoute(deviceId);
+        if (switched) {
+            mainHandler.postDelayed(() -> {
+                notifyAudioDevicesState();
+                notifyVolumeState();
+            }, 140);
+            JSObject res = createAudioDevicesPayload();
+            res.put("switched", true);
+            res.put("openedSystemPicker", false);
+            call.resolve(res);
+            return;
+        }
+
+        boolean opened = launchSystemOutputPicker();
+        JSObject res = createAudioDevicesPayload();
+        res.put("switched", false);
+        res.put("openedSystemPicker", opened);
+        call.resolve(res);
+    }
+
+    @PluginMethod
+    public void openOutputSwitcher(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("opened", launchSystemOutputPicker());
+        call.resolve(res);
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean trySelectMediaRoute(String deviceId) {
+        if (mediaRouter == null || deviceId == null || deviceId.isEmpty()) {
+            return false;
+        }
+        try {
+            int count = mediaRouter.getRouteCount();
+            MediaRouter.RouteInfo defaultRoute = mediaRouter.getDefaultRoute();
+            for (int i = 0; i < count; i++) {
+                MediaRouter.RouteInfo route = mediaRouter.getRouteAt(i);
+                if (route == null) continue;
+                CharSequence nameSeq = route.getName();
+                String routeName = nameSeq == null ? "" : nameSeq.toString();
+
+                if ("speaker".equals(deviceId) && route.equals(defaultRoute)) {
+                    mediaRouter.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, route);
+                    return true;
+                }
+                if (deviceId.startsWith("bt:") && !route.equals(defaultRoute)) {
+                    String targetBtName = deviceId.substring(3);
+                    if (routeName.equalsIgnoreCase(targetBtName) || routeName.toLowerCase().contains(targetBtName.toLowerCase())) {
+                        mediaRouter.selectRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, route);
+                        return true;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to system media output picker panel
+        }
+        return false;
+    }
+
+    private boolean launchSystemOutputPicker() {
+        try {
+            Intent mediaOutputIntent = new Intent("com.android.settings.panel.action.MEDIA_OUTPUT");
+            mediaOutputIntent.putExtra(
+                "com.android.settings.panel.extra.PACKAGE_NAME",
+                getContext().getPackageName()
+            );
+            mediaOutputIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(mediaOutputIntent);
+            return true;
+        } catch (RuntimeException ignored) {
+            try {
+                Intent volumePanel = new Intent(Settings.Panel.ACTION_VOLUME);
+                volumePanel.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(volumePanel);
+                return true;
+            } catch (RuntimeException fallbackErr) {
+                try {
+                    Intent btIntent = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+                    btIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(btIntent);
+                    return true;
+                } catch (RuntimeException inner) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    private void registerVolumeAndDeviceListeners() {
+        volumeReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null) return;
+                int streamType = intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1);
+                if (streamType == -1 || streamType == AudioManager.STREAM_MUSIC) {
+                    notifyVolumeState();
+                }
+            }
+        };
+        IntentFilter volumeFilter = new IntentFilter("android.media.VOLUME_CHANGED_ACTION");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getContext().registerReceiver(volumeReceiver, volumeFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            getContext().registerReceiver(volumeReceiver, volumeFilter);
+        }
+
+        if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioDeviceCallback = new AudioDeviceCallback() {
+                @Override
+                public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                    notifyAudioDevicesState();
+                    notifyVolumeState();
+                }
+
+                @Override
+                public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                    notifyAudioDevicesState();
+                    notifyVolumeState();
+                }
+            };
+            audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler);
+        }
+
+        try {
+            mediaRouter = (MediaRouter) getContext().getSystemService(Context.MEDIA_ROUTER_SERVICE);
+            if (mediaRouter != null) {
+                mediaRouterCallback = new MediaRouter.SimpleCallback() {
+                    @Override
+                    public void onRouteSelected(MediaRouter router, int type, MediaRouter.RouteInfo info) {
+                        notifyAudioDevicesState();
+                        notifyVolumeState();
+                    }
+                };
+                mediaRouter.addCallback(MediaRouter.ROUTE_TYPE_LIVE_AUDIO, mediaRouterCallback);
+            }
+        } catch (RuntimeException ignored) {
+            mediaRouter = null;
+        }
+    }
+
+    private void unregisterVolumeAndDeviceListeners() {
+        if (volumeReceiver != null) {
+            try {
+                getContext().unregisterReceiver(volumeReceiver);
+            } catch (RuntimeException ignored) {
+                // Ignore if already unregistered
+            }
+            volumeReceiver = null;
+        }
+        if (audioManager != null && audioDeviceCallback != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
+            audioDeviceCallback = null;
+        }
+        if (mediaRouter != null && mediaRouterCallback != null) {
+            try {
+                mediaRouter.removeCallback(mediaRouterCallback);
+            } catch (RuntimeException ignored) {
+                // Ignore cleanup error
+            }
+            mediaRouterCallback = null;
+        }
+    }
+
+    private void notifyVolumeState() {
+        if (audioManager == null) return;
+        int max = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+        int current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        JSObject result = new JSObject();
+        result.put("volume", (double) current / max);
+        result.put("muted", current == 0);
+        notifyListeners("volumeChanged", result);
+    }
+
+    private void notifyAudioDevicesState() {
+        notifyListeners("audioDevicesChanged", createAudioDevicesPayload());
+    }
+
+    @SuppressWarnings("deprecation")
+    private JSObject createAudioDevicesPayload() {
+        JSObject payload = new JSObject();
+        JSArray devicesArray = new JSArray();
+        Map<String, JSObject> unique = new LinkedHashMap<>();
+
+        boolean hasBluetooth = false;
+        String firstBluetoothId = null;
+        String firstWiredId = null;
+        String firstUsbId = null;
+
+        if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            AudioDeviceInfo[] infos = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+            for (AudioDeviceInfo info : infos) {
+                int type = info.getType();
+                String id;
+                String name;
+                String kind;
+                CharSequence productName = info.getProductName();
+                String cleanProduct = productName == null ? "" : productName.toString().trim();
+
+                if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                    id = "speaker";
+                    name = "Phone Speaker";
+                    kind = "speaker";
+                } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {
+                    id = "wired";
+                    name = cleanProduct.isEmpty() ? "Wired Headphones" : cleanProduct;
+                    kind = "wired";
+                    if (firstWiredId == null) firstWiredId = id;
+                } else if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                        || type == AudioDeviceInfo.TYPE_BLE_SPEAKER) {
+                    String btLabel = cleanProduct.isEmpty() ? "Bluetooth Audio" : cleanProduct;
+                    id = "bt:" + btLabel;
+                    name = btLabel;
+                    kind = "bluetooth";
+                    hasBluetooth = true;
+                    if (firstBluetoothId == null) firstBluetoothId = id;
+                } else if (type == AudioDeviceInfo.TYPE_USB_DEVICE
+                        || type == AudioDeviceInfo.TYPE_USB_HEADSET
+                        || type == AudioDeviceInfo.TYPE_USB_ACCESSORY) {
+                    String usbLabel = cleanProduct.isEmpty() ? "USB Audio" : cleanProduct;
+                    id = "usb:" + usbLabel;
+                    name = usbLabel;
+                    kind = "usb";
+                    if (firstUsbId == null) firstUsbId = id;
+                } else if (type == AudioDeviceInfo.TYPE_HDMI) {
+                    String hdmiLabel = cleanProduct.isEmpty() ? "HDMI Audio" : cleanProduct;
+                    id = "hdmi:" + hdmiLabel;
+                    name = hdmiLabel;
+                    kind = "external";
+                } else {
+                    continue;
+                }
+
+                if (!unique.containsKey(id)) {
+                    JSObject item = new JSObject();
+                    item.put("id", id);
+                    item.put("name", name);
+                    item.put("type", kind);
+                    item.put("isActive", false);
+                    unique.put(id, item);
+                }
+            }
+        }
+
+        if (!unique.containsKey("speaker")) {
+            JSObject spk = new JSObject();
+            spk.put("id", "speaker");
+            spk.put("name", "Phone Speaker");
+            spk.put("type", "speaker");
+            spk.put("isActive", false);
+            unique.put("speaker", spk);
+        }
+
+        String activeId = "speaker";
+        String selectedRouteName = "";
+        boolean routerSelectedDefault = false;
+        if (mediaRouter != null) {
+            try {
+                MediaRouter.RouteInfo selected = mediaRouter.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO);
+                MediaRouter.RouteInfo def = mediaRouter.getDefaultRoute();
+                if (selected != null) {
+                    routerSelectedDefault = def != null && selected.equals(def);
+                    CharSequence n = selected.getName();
+                    if (n != null) selectedRouteName = n.toString().trim();
+                }
+            } catch (RuntimeException ignored) {
+                // Ignore MediaRouter query errors
+            }
+        }
+
+        if (routerSelectedDefault && firstWiredId == null && firstUsbId == null) {
+            activeId = "speaker";
+        } else if (hasBluetooth && audioManager != null && (audioManager.isBluetoothA2dpOn() || (!routerSelectedDefault && !selectedRouteName.isEmpty()))) {
+            String matchedBt = null;
+            if (!selectedRouteName.isEmpty()) {
+                for (Map.Entry<String, JSObject> entry : unique.entrySet()) {
+                    if (entry.getKey().startsWith("bt:")
+                            && entry.getValue().getString("name", "").equalsIgnoreCase(selectedRouteName)) {
+                        matchedBt = entry.getKey();
+                        break;
+                    }
+                }
+            }
+            activeId = matchedBt != null ? matchedBt : (firstBluetoothId != null ? firstBluetoothId : "speaker");
+        } else if (firstUsbId != null) {
+            activeId = firstUsbId;
+        } else if (firstWiredId != null && (audioManager == null || audioManager.isWiredHeadsetOn() || firstBluetoothId == null)) {
+            activeId = firstWiredId;
+        }
+
+        for (Map.Entry<String, JSObject> entry : unique.entrySet()) {
+            JSObject obj = entry.getValue();
+            obj.put("isActive", entry.getKey().equals(activeId));
+            devicesArray.put(obj);
+        }
+
+        payload.put("activeDeviceId", activeId);
+        payload.put("devices", devicesArray);
+        return payload;
     }
 
     private boolean supports(long actions, long action) {
